@@ -71,6 +71,9 @@ Nota: o GitHub desliga rotinas agendadas em repositórios públicos sem atividad
 
 ## Problemas comuns
 
+**Obter polígonos do IFAP não mostra nada**
+A página diz agora, ao terminar, quantas subparcelas ficaram com polígono, quantas só com a parcela inteira, quantas não foram encontradas no IFAP e o **motivo das falhas**. Os polígonos aparecem logo no mapa (use "Centrar nos polígonos"). A consulta é feita por parcela, e há um botão "Parar". Se o serviço do IFAP estiver lento ou em baixo, repita mais tarde.
+
 **“permission denied for table …”** (por exemplo `estado`)
 Faltam as permissões de acesso às tabelas. No **SQL Editor**, em **New query**, cole e execute (**Run**) o bloco `grant usage … to authenticated;` que está no fim da secção 3 do ficheiro `sql/supabase-setup.sql` (ou volte a executar o ficheiro inteiro: não estraga nada). Depois recarregue a página com **Ctrl+F5**.
 
@@ -91,6 +94,28 @@ O URL em `js/config.js` tem um pedaço a mais (por exemplo `/rest/v1/`). Deixe s
 O serviço de email que vem de origem no Supabase é só para testes: tem um limite muito baixo de mensagens por hora e, nos projetos novos, só envia para endereços de membros da sua organização no Supabase. Por isso as pessoas convidadas normalmente não recebem nada. Duas saídas:
 - **A mais simples (recomendada para 5 pessoas):** não usar email. O administrador cria as contas e repõe palavras-passe como acima.
 - **Mais completa:** ligar um serviço próprio de envio de emails (em **Authentication → Emails → SMTP Settings**, com um fornecedor de email transacional). Exige criar conta nesse fornecedor e validar o domínio ou o remetente. Se quiser, ajudo a escolher e a configurar.
+
+## Versão com Sinistros, referência e acesso a todo o site
+
+**1. Atualizar o Supabase (obrigatório).** No **SQL Editor → New query**, cole **tudo** o que está em `sql/supabase-setup.sql` (versão nova) e clique em **Run**. Deve aparecer "Success". Acrescenta a referência às adesões e as tabelas dos sinistros (causas, sinistros e avaliações) e as regras para que os leitores nunca recebam o que está no arquivo-morto. Se der erro, copie a mensagem.
+
+**2. Substituir os ficheiros no GitHub** pelos do novo ZIP (pastas `js`, `css`, `sql` e os `.html`: `index.html`, `base.html`, `sinistros.html`).
+
+**3. Acesso a todo o site.** Com o `js/config.js` preenchido, **todas** as páginas (Mapa rápido, Parcelário e Sinistros) pedem login antes de abrir, e há um "Sair" no menu. Só entra quem estiver na tabela `equipa` e tiver conta. Nota honesta: o GitHub Pages não consegue bloquear páginas no servidor; o painel de login está na própria página. O que fica realmente protegido é a **base de dados** (o Supabase não devolve nada sem login). O Mapa rápido não tem dados seus. Se um dia quiser bloquear as páginas à porta, o caminho é o Cloudflare Access.
+
+**4. Começar com a tabela limpa.** Em **Parcelário → Gerir dados → Apagar TUDO e começar limpo**, e depois importe os Excel.
+
+## Referência (ano ou campanha)
+Cada Excel importado fica com uma **referência**. Por defeito é o ano mais comum na coluna "Início" (por exemplo, 2026); pode escrever outra no campo "Referência". Os mesmos dados com referências diferentes ficam separados. Para arquivar tudo o que é de um ano: **Gerir dados → Arquivar uma referência inteira**. No **Arquivo-morto** restaura-se por referência ou por tomador.
+
+## Sinistros
+Página **Sinistros**:
+- Escolha um tomador (escreva e escolha na lista) e clique em **Criar sinistro para este tomador**, com a causa. Depois escreva a **percentagem apurada** de cada subparcela.
+- Causas de origem: Geada, Granizo, Tornado, Tromba de água, Queda de neve e Escaldão. Pode acrescentar mais (e indicar de que risco da tabela vem o PMI).
+- **Cadeia:** cada sinistro incide sobre o remanescente do anterior. 100 kg com 20% e depois 20% → perde 20 kg, depois 16 kg, ficam 64 kg (36% no total).
+- **Direito a indemnização:** quando o prejuízo acumulado é **superior** ao PMI da causa (PMI da tabela de cada subparcela). Ex.: 12% + 12% dão 22,56% e ultrapassam 20%. Não se calcula o valor da indemnização.
+- Se a causa ainda não estiver definida, a linha fica "Por definir".
+- **Importar Excel:** só se carregam as colunas de percentagem (ex.: "% 1ª Avaliação/Sinistro"); as contas fazem-se na página. As subparcelas têm de existir já no Parcelário.
 
 ## Atualizar uma base que já criou (versão com arquivo-morto e "Gerir dados")
 

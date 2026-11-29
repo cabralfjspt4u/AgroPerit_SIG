@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AGROPERIT Parcelário – Base de dados</title>
+<title>AGROPERIT Parcelário</title>
 <link rel="icon" href="assets/favicon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -12,26 +12,6 @@
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body class="base">
-<div id="login" hidden>
-  <div class="card">
-    <img class="logo logo-light" src="assets/logo.png" alt="AGROPERIT">
-    <img class="logo logo-dark" src="assets/logo-branco.png" alt="AGROPERIT">
-    <h1 class="brand"><span class="a">AGRO</span><span class="p">PERIT</span> <span class="sub">Parcelário</span></h1>
-    <div id="loginForm">
-      <p class="muted">Acesso só por convite.</p>
-      <label class="muted" for="lgEmail">Email</label><input id="lgEmail" type="email" autocomplete="username">
-      <label class="muted" for="lgPass">Palavra-passe</label><input id="lgPass" type="password" autocomplete="current-password">
-      <button id="lgGo" class="btn" type="button">Entrar</button>
-      <a href="#" id="lgForgot" class="muted">Esqueci-me da palavra-passe</a>
-    </div>
-    <div id="pwForm" hidden>
-      <label class="muted" for="pwNew">Nova palavra-passe (mínimo 8 caracteres)</label><input id="pwNew" type="password" autocomplete="new-password">
-      <label class="muted" for="pwNew2">Repita a palavra-passe</label><input id="pwNew2" type="password" autocomplete="new-password">
-      <button id="pwGo" class="btn" type="button">Guardar palavra-passe</button>
-    </div>
-    <div id="lgMsg" class="aviso" hidden></div>
-  </div>
-</div>
 <div id="app">
   <aside id="side">
     <div class="top">
@@ -39,7 +19,7 @@
       <img class="logo logo-dark" src="assets/logo-branco.png" alt="AGROPERIT – Peritagens &amp; Avaliações · LEADERGREF LDA">
       <button id="theme" class="icon" type="button" title="Mudar entre fundo claro e escuro" aria-label="Mudar entre fundo claro e escuro">◐</button>
     </div>
-    <nav class="nav"><a href="index.html">Mapa rápido</a><a class="on" href="base.html">Base de dados</a></nav>
+    <nav class="nav"><a href="index.html">Mapa rápido</a><a class="on" href="base.html">Parcelário</a><a href="sinistros.html">Sinistros</a></nav>
     <h1 class="brand"><span class="a">AGRO</span><span class="p">PERIT</span> <span class="sub">Parcelário</span></h1>
     <div id="fatal" class="aviso" hidden></div>
     <div id="nuvem" class="cloudbar" hidden>
@@ -53,6 +33,8 @@
     <div id="secImport">
     <h2>1. Importar Excel</h2>
     <p class="muted">Pode escolher vários ficheiros. O que já existe não é repetido; o que for novo é acrescentado; o que mudou é atualizado.</p>
+    <label class="muted" for="impRef">Referência (por exemplo, o ano)</label>
+    <input id="impRef" type="text" placeholder="(automática: ano de início dos Excel)">
     <label class="check"><input id="chkFill" type="checkbox"> Preencher células em branco de apólice, adesão, NIF e nome com os valores da linha de cima</label>
     <label class="btn">Escolher Excel(s)<input id="fileXls" type="file" accept=".xlsx,.xls,.xlsm,.csv" multiple></label>
     <div id="imp"></div>
@@ -60,7 +42,8 @@
 
     <h2>2. Consultar</h2>
     <label class="muted" for="fTom">Tomador (nome ou NIF)</label>
-    <input id="fTom" type="search" placeholder="ex. Nelso ou 111902991">
+    <input id="fTom" type="search" list="dlTom" placeholder="escreva ou escolha na lista" autocomplete="off"><datalist id="dlTom"></datalist>
+    <label class="muted" for="fRef">Referência</label><select id="fRef"></select>
     <label class="muted" for="fCult">Cultura</label><select id="fCult"></select>
     <label class="muted" for="fConc">Concelho</label><select id="fConc"></select>
     <label class="muted" for="fApol">Apólice</label><select id="fApol"></select>
@@ -73,6 +56,7 @@
       <button id="btnIfap" class="btn" type="button">Obter polígonos do IFAP</button>
       <button id="btnMap" class="btn ghost" type="button">Mostrar no mapa</button>
       <button id="btnFit" class="btn ghost" type="button">Centrar nos polígonos</button>
+      <button id="btnIfapStop" class="btn ghost danger" type="button" hidden>Parar</button>
     </div>
     <div id="ifapProg" class="muted"></div>
     <label class="check"><input id="showPts" type="checkbox" checked> Mostrar pontos no mapa</label>
@@ -90,6 +74,9 @@
       <button id="btnArq" class="btn" type="button">Arquivar (ocultar) as mostradas</button>
       <button id="btnDel" class="btn ghost danger" type="button">Apagar de vez as mostradas</button>
     </div>
+    <label class="muted" for="selRef">Arquivar uma referência inteira (por exemplo, o ano passado)</label>
+    <select id="selRef"></select>
+    <div class="actions"><button id="btnArqRef" class="btn" type="button">Arquivar esta referência</button></div>
     <div id="gerirMsg" class="muted"></div>
     <details id="arquivo" class="how">
       <summary>Arquivo-morto</summary>
@@ -138,10 +125,12 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <script src="js/config.js"></script>
 <script src="js/geo.js"></script>
+<script src="js/culturas.js"></script>
 <script src="js/ifap.js"></script>
 <script src="js/db.js"></script>
 <script src="js/store.js"></script>
 <script src="js/cloud.js"></script>
+<script src="js/gate.js"></script>
 <script src="js/base.js"></script>
 </body>
 </html>

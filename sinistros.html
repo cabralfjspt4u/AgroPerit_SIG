@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="pt" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AGROPERIT Sinistros</title>
+<link rel="icon" href="assets/favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;800&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="base sin">
+<div id="app">
+  <aside id="side">
+    <div class="top">
+      <img class="logo logo-light" src="assets/logo.png" alt="AGROPERIT – Peritagens &amp; Avaliações · LEADERGREF LDA">
+      <img class="logo logo-dark" src="assets/logo-branco.png" alt="AGROPERIT – Peritagens &amp; Avaliações · LEADERGREF LDA">
+      <button id="theme" class="icon" type="button" title="Mudar entre fundo claro e escuro" aria-label="Mudar entre fundo claro e escuro">◐</button>
+    </div>
+    <nav class="nav"><a href="index.html">Mapa rápido</a><a href="base.html">Parcelário</a><a class="on" href="sinistros.html">Sinistros</a></nav>
+    <h1 class="brand"><span class="a">AGRO</span><span class="p">PERIT</span> <span class="sub">Sinistros</span></h1>
+    <div id="fatal" class="aviso" hidden></div>
+    <div id="nuvem" class="cloudbar" hidden>
+      <div id="nuvemTxt"></div>
+      <div id="nuvemMsg" class="muted"></div>
+      <button id="btnSync" class="btn ghost" type="button">Atualizar da nuvem</button>
+      <button id="btnRetryPub" class="btn" type="button" hidden>Publicar outra vez</button>
+      <button id="btnOut" class="btn ghost" type="button">Terminar sessão</button>
+    </div>
+    <p class="lead">Cada sinistro tem uma <b>causa</b> e uma <b>percentagem apurada na peritagem</b> por subparcela. Os prejuízos acumulam-se sobre o <b>remanescente</b>: 100 kg com 20% e depois 20% → perde 20 kg, depois 16 kg, ficam 64 kg. Tem direito a indemnização quando o prejuízo acumulado é <b>superior ao PMI</b> da causa. Não se calcula o valor da indemnização.</p>
+
+    <h2>Filtrar</h2>
+    <label class="muted" for="fTom">Tomador</label>
+    <input id="fTom" type="search" list="dlTom" placeholder="escreva ou escolha na lista" autocomplete="off"><datalist id="dlTom"></datalist>
+    <label class="muted" for="fRef">Referência</label><select id="fRef"></select>
+    <label class="muted" for="fCult">Cultura</label><select id="fCult"></select>
+    <label class="muted" for="fCausa">Causa do sinistro</label><select id="fCausa"></select>
+    <label class="check"><input id="chkSo" type="checkbox"> Com um tomador escolhido, mostrar só as subparcelas com prejuízo</label>
+    <button id="fClear" class="btn ghost" type="button">Limpar filtros</button>
+
+    <div id="secAdmin">
+    <h2>Novo sinistro <span class="muted">(administrador)</span></h2>
+    <p class="muted">Escolha primeiro um tomador (e a referência, se tiver mais do que uma). Depois escreva as percentagens na tabela.</p>
+    <label class="muted" for="novaCausa">Causa</label><select id="novaCausa"></select>
+    <label class="muted" for="novaData">Data (opcional)</label><input id="novaData" type="date">
+    <button id="btnNovoSin" class="btn" type="button">Criar sinistro para este tomador</button>
+
+    <h2>Causas</h2>
+    <div id="listaCausas" class="muted"></div>
+    <label class="muted" for="causaNome">Acrescentar uma causa</label>
+    <input id="causaNome" type="text" placeholder="ex.: Vento forte">
+    <label class="muted" for="causaRisco">PMI a usar (risco da tabela)</label><select id="causaRisco"></select>
+    <button id="btnCausa" class="btn ghost" type="button">Acrescentar causa</button>
+
+    <h2>Importar percentagens (Excel)</h2>
+    <p class="muted">Tabela igual à do parcelário, com colunas como “% 1ª Avaliação/Sinistro”. Só se carregam as percentagens; as contas fazem-se aqui. As subparcelas já têm de estar no Parcelário.</p>
+    <label class="btn">Escolher Excel<input id="fileSin" type="file" accept=".xlsx,.xls,.xlsm,.csv"></label>
+    <div id="impS"></div>
+    </div>
+
+    <h2>Exportar</h2>
+    <button id="btnCsvS" class="btn ghost" type="button">Tabela para Excel (CSV)</button>
+    <div id="msgS" class="muted"></div>
+
+    <p class="foot muted">AGROPERIT – Peritagens &amp; Avaliações · LEADERGREF LDA<br>Os Excel são lidos no seu computador. Nada é guardado na nuvem sem ser publicado pelo administrador.</p>
+  </aside>
+  <main id="main">
+    <section id="panel">
+      <div class="tabs">
+        <button id="tabRes" type="button" class="on">Resumo por tomador</button>
+        <button id="tabDet" type="button">Detalhe por subparcela</button>
+        <span id="tot"></span>
+      </div>
+      <div id="tbl"></div>
+    </section>
+  </main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sql.js@1.8.0/dist/sql-wasm.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="js/config.js"></script>
+<script src="js/culturas.js"></script>
+<script src="js/db.js"></script>
+<script src="js/store.js"></script>
+<script src="js/cloud.js"></script>
+<script src="js/gate.js"></script>
+<script src="js/sinistros.js"></script>
+</body>
+</html>

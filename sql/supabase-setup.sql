@@ -29,9 +29,9 @@ create table if not exists public.perfil_risco (
 );
 create table if not exists public.adesao (
   id bigint primary key, apolice text not null, adesao_n text not null,
+  referencia text not null default '',
   tomador_nif text not null references public.tomador (nif),
-  inicio text, nif_tomador_apolice text, ref_produtividade text, ref_preco text,
-  unique (apolice, adesao_n)
+  inicio text, nif_tomador_apolice text, ref_produtividade text, ref_preco text
 );
 create table if not exists public.subparcela (
   id bigint primary key, parcela text not null references public.parcela (parcela), nosa integer not null,
@@ -55,6 +55,26 @@ create table if not exists public.importacao (
   linhas integer, novos integer, atualizados integer, iguais integer, avisos integer
 );
 
+create table if not exists public.causa (id bigint primary key, nome text not null unique, risco_chave text);
+insert into public.causa (id, nome, risco_chave) values
+  (1, 'Geada', 'GEADA'), (2, 'Granizo', 'GRANIZO'), (3, 'Tornado', 'TORNADO'),
+  (4, 'Tromba de água', 'TROMBADEAGUA'), (5, 'Queda de neve', 'QUEDADENEVE'), (6, 'Escaldão', 'ESCALDAO')
+on conflict (id) do nothing;
+create table if not exists public.sinistro (
+  id bigint primary key,
+  tomador_nif text not null references public.tomador (nif),
+  referencia text not null default '',
+  num integer not null,
+  causa_id bigint references public.causa (id),
+  data text, nota text
+);
+create table if not exists public.avaliacao (
+  sinistro_id bigint not null references public.sinistro (id) on delete cascade,
+  item_id bigint not null references public.item (id) on delete cascade,
+  pct double precision not null,
+  primary key (sinistro_id, item_id)
+);
+
 -- 1b) Atualização de bases criadas por versões anteriores (não faz nada numa base nova)
 alter table public.item add column if not exists sub_ref text not null default '';
 alter table public.item add column if not exists idade text;
@@ -62,6 +82,12 @@ alter table public.item add column if not exists oculto_em text;
 alter table public.item drop column if exists idade_anos;
 alter table public.item drop constraint if exists item_adesao_id_subparcela_id_key;
 create unique index if not exists item_chave on public.item (adesao_id, subparcela_id, sub_ref);
+alter table public.adesao add column if not exists referencia text not null default '';
+alter table public.adesao drop constraint if exists adesao_apolice_adesao_n_key;
+create unique index if not exists adesao_chave on public.adesao (apolice, adesao_n, referencia);
+create unique index if not exists sinistro_chave on public.sinistro (tomador_nif, referencia, num);
+create index if not exists avaliacao_item_idx on public.avaliacao (item_id);
+create index if not exists sinistro_tomador_idx on public.sinistro (tomador_nif);
 create index if not exists item_adesao_idx on public.item (adesao_id);
 create index if not exists item_subparcela_idx on public.item (subparcela_id);
 create index if not exists item_cultura_idx on public.item (cultura_id);
@@ -87,7 +113,7 @@ do $$
 declare t text;
 begin
   foreach t in array array['estado','tomador','parcela','cultura','risco','perfil','perfil_risco',
-                           'adesao','subparcela','item','importacao']
+                           'adesao','subparcela','item','importacao','causa','sinistro','avaliacao']
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format('drop policy if exists ler_equipa on public.%I', t);
@@ -105,6 +131,16 @@ end $$;
 create policy ler_equipa on public.estado for select to authenticated using (public.papel() is not null);
 create policy ler_equipa on public.risco for select to authenticated using (public.papel() is not null);
 create policy ler_equipa on public.importacao for select to authenticated using (public.papel() is not null);
+create policy ler_equipa on public.causa for select to authenticated using (public.papel() is not null);
+
+-- sinistros: o leitor só vê o que diz respeito a subparcelas que não estão arquivadas
+create policy ler_equipa on public.avaliacao for select to authenticated
+  using (public.papel() = 'admin' or (public.papel() is not null and exists (
+    select 1 from public.item i where i.id = avaliacao.item_id and i.oculto_em is null)));
+create policy ler_equipa on public.sinistro for select to authenticated
+  using (public.papel() = 'admin' or (public.papel() is not null and exists (
+    select 1 from public.avaliacao a join public.item i on i.id = a.item_id
+    where a.sinistro_id = sinistro.id and i.oculto_em is null)));
 
 create policy ler_equipa on public.item for select to authenticated
   using (public.papel() = 'admin' or (public.papel() is not null and oculto_em is null));
@@ -147,7 +183,8 @@ revoke all on public.equipa from authenticated;
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete on
   public.estado, public.tomador, public.parcela, public.cultura, public.risco, public.perfil,
-  public.perfil_risco, public.adesao, public.subparcela, public.item, public.importacao
+  public.perfil_risco, public.adesao, public.subparcela, public.item, public.importacao,
+  public.causa, public.sinistro, public.avaliacao
 to authenticated;
 
 -- 4) "Ping" para manter o projeto ativo (não revela dados pessoais)

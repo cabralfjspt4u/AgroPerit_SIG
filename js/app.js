@@ -1,5 +1,6 @@
 /* AGROPERIT Parcelário – lógica da página */
-(function () {
+(async function () {
+  await Gate.start();   // acesso condicionado: só continua depois do login (se estiver configurado)
   'use strict';
   const $ = id => document.getElementById(id);
   const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));

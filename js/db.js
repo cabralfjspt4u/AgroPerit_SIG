@@ -14,13 +14,18 @@
        risco/perfil/perfil_risco   franquias, PMI e agravamentos (conjuntos iguais guardados uma vez)
      NÃO se guarda o que se calcula: produção = ha × produtividade; capital = produção × preço.
      ARQUIVO-MORTO: item.oculto_em preenchido = o item (e o seu polígono) deixa de aparecer em tudo. */
-  const ITEM_DDL = `CREATE TABLE IF NOT EXISTS item(
+  const ITEM_DDL = (n) => `CREATE TABLE IF NOT EXISTS ${n}(
   id INTEGER PRIMARY KEY, adesao_id INTEGER NOT NULL REFERENCES adesao(id),
   subparcela_id INTEGER NOT NULL REFERENCES subparcela(id), cultura_id INTEGER REFERENCES cultura(id),
   sub_ref TEXT NOT NULL DEFAULT '', ha REAL, prod_kg_ha REAL, preco_eur_kg REAL, idade TEXT, oculto_em TEXT,
   perfil_id INTEGER REFERENCES perfil(id),
   UNIQUE(adesao_id, subparcela_id, sub_ref));`;
-  const VIEW_SELECT = `SELECT i.id AS id, t.nif AS nif, t.nome AS tomador, a.apolice AS apolice, a.adesao_n AS adesao_n, a.inicio AS inicio,
+  const ADESAO_DDL = (n) => `CREATE TABLE IF NOT EXISTS ${n}(
+  id INTEGER PRIMARY KEY, apolice TEXT NOT NULL, adesao_n TEXT NOT NULL, referencia TEXT NOT NULL DEFAULT '',
+  tomador_nif TEXT NOT NULL REFERENCES tomador(nif),
+  inicio TEXT, nif_tomador_apolice TEXT, ref_produtividade TEXT, ref_preco TEXT,
+  UNIQUE(apolice, adesao_n, referencia));`;
+  const VIEW_SELECT = `SELECT i.id AS id, t.nif AS nif, t.nome AS tomador, a.apolice AS apolice, a.adesao_n AS adesao_n, a.referencia AS referencia, a.inicio AS inicio,
        p.parcela AS parcela, s.nosa AS nosa, i.sub_ref AS sub_ref, p.concelho_cod AS concelho_cod, p.concelho AS concelho,
        c.descricao AS cultura, i.ha AS ha, i.prod_kg_ha AS prod_kg_ha, i.preco_eur_kg AS preco_eur_kg, i.idade AS idade,
        i.ha * i.prod_kg_ha AS producao_kg, i.ha * i.prod_kg_ha * i.preco_eur_kg AS capital_eur,
@@ -31,11 +36,7 @@ LEFT JOIN cultura c ON c.id = i.cultura_id`;
   const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta(chave TEXT PRIMARY KEY, valor TEXT);
 CREATE TABLE IF NOT EXISTS tomador(nif TEXT PRIMARY KEY, nome TEXT NOT NULL, nifap TEXT);
-CREATE TABLE IF NOT EXISTS adesao(
-  id INTEGER PRIMARY KEY, apolice TEXT NOT NULL, adesao_n TEXT NOT NULL,
-  tomador_nif TEXT NOT NULL REFERENCES tomador(nif),
-  inicio TEXT, nif_tomador_apolice TEXT, ref_produtividade TEXT, ref_preco TEXT,
-  UNIQUE(apolice, adesao_n));
+${ADESAO_DDL('adesao')}
 CREATE TABLE IF NOT EXISTS parcela(parcela TEXT PRIMARY KEY, concelho_cod TEXT, concelho TEXT);
 CREATE TABLE IF NOT EXISTS subparcela(
   id INTEGER PRIMARY KEY, parcela TEXT NOT NULL REFERENCES parcela(parcela), nosa INTEGER NOT NULL,
@@ -48,36 +49,59 @@ CREATE TABLE IF NOT EXISTS perfil(id INTEGER PRIMARY KEY, chave TEXT NOT NULL UN
 CREATE TABLE IF NOT EXISTS perfil_risco(
   perfil_id INTEGER NOT NULL REFERENCES perfil(id), risco_id INTEGER NOT NULL REFERENCES risco(id),
   agr, franquia TEXT, pmi REAL, PRIMARY KEY(perfil_id, risco_id));
-${ITEM_DDL}
+${ITEM_DDL('item')}
 CREATE TABLE IF NOT EXISTS importacao(
   id INTEGER PRIMARY KEY, ficheiro TEXT, em TEXT, linhas INTEGER, novos INTEGER, atualizados INTEGER, iguais INTEGER, avisos INTEGER);
+CREATE TABLE IF NOT EXISTS causa(id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE, risco_chave TEXT);
+CREATE TABLE IF NOT EXISTS sinistro(
+  id INTEGER PRIMARY KEY, tomador_nif TEXT NOT NULL REFERENCES tomador(nif), referencia TEXT NOT NULL DEFAULT '', num INTEGER NOT NULL,
+  causa_id INTEGER REFERENCES causa(id), data TEXT, nota TEXT, UNIQUE(tomador_nif, referencia, num));
+CREATE TABLE IF NOT EXISTS avaliacao(
+  sinistro_id INTEGER NOT NULL REFERENCES sinistro(id), item_id INTEGER NOT NULL REFERENCES item(id), pct REAL NOT NULL,
+  PRIMARY KEY(sinistro_id, item_id));
 CREATE VIEW IF NOT EXISTS v_item AS ${VIEW_SELECT}
 WHERE i.oculto_em IS NULL;
 CREATE VIEW IF NOT EXISTS v_item_arq AS ${VIEW_SELECT}
 WHERE i.oculto_em IS NOT NULL;`;
 
-  /* bases criadas por versões anteriores: acrescenta sub_ref, idade (texto) e oculto_em à tabela item */
+  /* bases criadas por versões anteriores: acrescenta referencia (adesão) e sub_ref/idade/oculto_em (item) */
   function migrate(conn) {
-    let cols; try { cols = conn.all('PRAGMA table_info(item)').map(r => r.name); } catch (e) { return; }
-    if (!cols.length || (cols.includes('sub_ref') && cols.includes('idade') && cols.includes('oculto_em'))) return;
-    conn.exec('DROP VIEW IF EXISTS v_item; DROP VIEW IF EXISTS v_item_arq; DROP TRIGGER IF EXISTS _alt_i_item; DROP TRIGGER IF EXISTS _alt_u_item; DROP TRIGGER IF EXISTS _alt_d_item;');
+    const cols = t => { try { return conn.all('PRAGMA table_info(' + t + ')').map(r => r.name); } catch (e) { return []; } };
+    const ci = cols('item'), ca = cols('adesao');
+    const precisaItem = ci.length && !(ci.includes('sub_ref') && ci.includes('idade') && ci.includes('oculto_em'));
+    const precisaAdesao = ca.length && !ca.includes('referencia');
+    if (!precisaItem && !precisaAdesao) return;
+    conn.exec('DROP VIEW IF EXISTS v_item; DROP VIEW IF EXISTS v_item_arq;');
+    conn.all("SELECT name FROM sqlite_master WHERE type='trigger'").forEach(r => { if (r.name.indexOf('_alt_') === 0) conn.exec('DROP TRIGGER IF EXISTS ' + r.name); });
+    let fkLigado = false; try { const f = conn.all('PRAGMA foreign_keys')[0]; fkLigado = !!(f && f.foreign_keys); } catch (e) {}
+    if (fkLigado) conn.exec('PRAGMA foreign_keys=OFF');   // só durante a troca das tabelas
     conn.exec('BEGIN');
     try {
-      conn.exec('ALTER TABLE item RENAME TO item_old');
-      conn.exec(ITEM_DDL);
-      const idade = cols.includes('idade') ? 'idade' : (cols.includes('idade_anos') ? 'CAST(idade_anos AS TEXT)' : 'NULL');
-      conn.exec('INSERT INTO item(id,adesao_id,subparcela_id,cultura_id,sub_ref,ha,prod_kg_ha,preco_eur_kg,idade,oculto_em,perfil_id) SELECT id,adesao_id,subparcela_id,cultura_id,' +
-        (cols.includes('sub_ref') ? 'sub_ref' : "''") + ',ha,prod_kg_ha,preco_eur_kg,' + idade + ',' + (cols.includes('oculto_em') ? 'oculto_em' : 'NULL') + ',perfil_id FROM item_old');
-      conn.exec('DROP TABLE item_old'); conn.exec('COMMIT');
-    } catch (e) { try { conn.exec('ROLLBACK'); } catch (e2) {} throw e; }
+      if (precisaAdesao) {
+        conn.exec(ADESAO_DDL('adesao_novo'));
+        conn.exec("INSERT INTO adesao_novo(id,apolice,adesao_n,referencia,tomador_nif,inicio,nif_tomador_apolice,ref_produtividade,ref_preco) SELECT id,apolice,adesao_n,'',tomador_nif,inicio,nif_tomador_apolice,ref_produtividade,ref_preco FROM adesao");
+        conn.exec('DROP TABLE adesao'); conn.exec('ALTER TABLE adesao_novo RENAME TO adesao');
+      }
+      if (precisaItem) {
+        conn.exec(ITEM_DDL('item_novo'));
+        const idade = ci.includes('idade') ? 'idade' : (ci.includes('idade_anos') ? 'CAST(idade_anos AS TEXT)' : 'NULL');
+        conn.exec('INSERT INTO item_novo(id,adesao_id,subparcela_id,cultura_id,sub_ref,ha,prod_kg_ha,preco_eur_kg,idade,oculto_em,perfil_id) SELECT id,adesao_id,subparcela_id,cultura_id,' +
+          (ci.includes('sub_ref') ? 'sub_ref' : "''") + ',ha,prod_kg_ha,preco_eur_kg,' + idade + ',' + (ci.includes('oculto_em') ? 'oculto_em' : 'NULL') + ',perfil_id FROM item');
+        conn.exec('DROP TABLE item'); conn.exec('ALTER TABLE item_novo RENAME TO item');
+      }
+      conn.exec('COMMIT');
+    } catch (e) { try { conn.exec('ROLLBACK'); } catch (e2) {} if (fkLigado) conn.exec('PRAGMA foreign_keys=ON'); throw e; }
+    if (fkLigado) conn.exec('PRAGMA foreign_keys=ON');
   }
+  const CAUSAS_BASE = [[1, 'Geada', 'GEADA'], [2, 'Granizo', 'GRANIZO'], [3, 'Tornado', 'TORNADO'], [4, 'Tromba de água', 'TROMBADEAGUA'], [5, 'Queda de neve', 'QUEDADENEVE'], [6, 'Escaldão', 'ESCALDAO']];
   function ensureSchema(conn) {
     migrate(conn);
     conn.exec('DROP VIEW IF EXISTS v_item; DROP VIEW IF EXISTS v_item_arq;');   // as vistas refrescam sempre
-    conn.exec(SCHEMA); conn.run("INSERT OR IGNORE INTO meta(chave,valor) VALUES('versao','2')", []);
+    conn.exec(SCHEMA); conn.run("INSERT OR IGNORE INTO meta(chave,valor) VALUES('versao','3')", []);
+    CAUSAS_BASE.forEach(c => conn.run('INSERT OR IGNORE INTO causa(id,nome,risco_chave) VALUES(?,?,?)', c));
   }
   function clearAll(conn) {
-    conn.exec('DELETE FROM perfil_risco; DELETE FROM item; DELETE FROM perfil; DELETE FROM risco; DELETE FROM cultura; DELETE FROM subparcela; DELETE FROM parcela; DELETE FROM adesao; DELETE FROM tomador; DELETE FROM importacao;');
+    conn.exec('DELETE FROM avaliacao; DELETE FROM sinistro; DELETE FROM perfil_risco; DELETE FROM item; DELETE FROM perfil; DELETE FROM risco; DELETE FROM cultura; DELETE FROM subparcela; DELETE FROM parcela; DELETE FROM adesao; DELETE FROM tomador; DELETE FROM importacao;');
   }
 
   /* =================== LIMPEZA DOS VALORES DO EXCEL =================== */
@@ -146,6 +170,13 @@ WHERE i.oculto_em IS NOT NULL;`;
       refProd: col('REFPRODUTIVIDADE'), refPreco: col('REFPRECO')
     };
     { const k = Object.keys(H).find(x => /^ADESAO/.test(x)); if (k) C.adesao = H[k]; }
+    // referência (campanha): a indicada, ou o ano de início mais comum no ficheiro
+    let ref = opts.referencia != null ? String(opts.referencia).trim() : '';
+    if (!ref && C.inicio) {
+      const cnt = {}; rows.forEach(r => { const iso = isoDate(r[C.inicio]), y = iso && iso.slice(0, 4); if (/^\d{4}$/.test(y || '')) cnt[y] = (cnt[y] || 0) + 1; });
+      const best = Object.entries(cnt).sort((a, b) => b[1] - a[1])[0]; if (best) ref = best[0];
+    }
+    rep.referencia = ref;
     const falta = ['apolice', 'nif', 'tomador'].filter(k => !C[k]);
     if (!C.adesao) rep.avisos.push('O Excel não tem coluna de adesão: todas as linhas entram como "sem nº".');
     if (!C.parcela && !C.comb) falta.push('parcela');
@@ -271,16 +302,16 @@ WHERE i.oculto_em IS NOT NULL;`;
         // adesão (identificada por apólice + nº; se o mesmo nº já pertence a outro tomador, fica uma adesão separada)
         const aNeu = { tomador_nif: nifKey, inicio: isoDate(C.inicio ? row[C.inicio] : null), nif_tomador_apolice: idStr(C.nifTomador ? row[C.nifTomador] : null),
           ref_produtividade: txt(C.refProd ? row[C.refProd] : null), ref_preco: txt(C.refPreco ? row[C.refPreco] : null) };
-        let adLabel = adesaoN, a = one('SELECT * FROM adesao WHERE apolice=? AND adesao_n=?', [apolice, adesaoN]), adesaoId;
+        let adLabel = adesaoN, a = one('SELECT * FROM adesao WHERE apolice=? AND adesao_n=? AND referencia=?', [apolice, adesaoN, ref]), adesaoId;
         if (a && a.tomador_nif !== nifKey) {
           const k2 = apolice + '/' + adesaoN;
           if (!partilhadas.has(k2)) partilhadas.set(k2, new Set([a.tomador_nif]));
           partilhadas.get(k2).add(nifKey);
           adLabel = adesaoN + ' · ' + nifKey;
-          a = one('SELECT * FROM adesao WHERE apolice=? AND adesao_n=?', [apolice, adLabel]);
+          a = one('SELECT * FROM adesao WHERE apolice=? AND adesao_n=? AND referencia=?', [apolice, adLabel, ref]);
         }
-        if (!a) { conn.run('INSERT INTO adesao(apolice,adesao_n,tomador_nif,inicio,nif_tomador_apolice,ref_produtividade,ref_preco) VALUES(?,?,?,?,?,?,?)',
-          [apolice, adLabel, nifKey, aNeu.inicio, aNeu.nif_tomador_apolice, aNeu.ref_produtividade, aNeu.ref_preco]); adesaoId = conn.lastId(); adVisto.set(adesaoId, aNeu); }
+        if (!a) { conn.run('INSERT INTO adesao(apolice,adesao_n,referencia,tomador_nif,inicio,nif_tomador_apolice,ref_produtividade,ref_preco) VALUES(?,?,?,?,?,?,?,?)',
+          [apolice, adLabel, ref, nifKey, aNeu.inicio, aNeu.nif_tomador_apolice, aNeu.ref_produtividade, aNeu.ref_preco]); adesaoId = conn.lastId(); adVisto.set(adesaoId, aNeu); }
         else {
           adesaoId = a.id;
           if (adVisto.has(adesaoId)) {      // já vista nesta importação: a 1.ª linha manda; avisa se as outras discordam
@@ -359,8 +390,13 @@ WHERE i.oculto_em IS NOT NULL;`;
   }
   /* o que fica sem uso (adesões, subparcelas com polígono, tomadores, parcelas, culturas, perfis) também desaparece */
   function cleanOrphans(conn) {
-    conn.exec(`DELETE FROM adesao WHERE id NOT IN (SELECT adesao_id FROM item);
+    conn.exec(`DELETE FROM avaliacao WHERE item_id NOT IN (SELECT id FROM item);
+DELETE FROM adesao WHERE id NOT IN (SELECT adesao_id FROM item);
 DELETE FROM subparcela WHERE id NOT IN (SELECT subparcela_id FROM item);
+DELETE FROM avaliacao WHERE sinistro_id IN (SELECT id FROM sinistro WHERE tomador_nif NOT IN (SELECT tomador_nif FROM adesao)
+  AND tomador_nif NOT IN (SELECT nif_tomador_apolice FROM adesao WHERE nif_tomador_apolice IS NOT NULL));
+DELETE FROM sinistro WHERE tomador_nif NOT IN (SELECT tomador_nif FROM adesao)
+  AND tomador_nif NOT IN (SELECT nif_tomador_apolice FROM adesao WHERE nif_tomador_apolice IS NOT NULL);
 DELETE FROM tomador WHERE nif NOT IN (SELECT tomador_nif FROM adesao)
   AND nif NOT IN (SELECT nif_tomador_apolice FROM adesao WHERE nif_tomador_apolice IS NOT NULL);
 DELETE FROM parcela WHERE parcela NOT IN (SELECT parcela FROM subparcela);
@@ -370,11 +406,135 @@ DELETE FROM perfil WHERE id NOT IN (SELECT perfil_id FROM item WHERE perfil_id I
   }
   function deleteItems(conn, ids) {
     conn.exec('BEGIN');
-    try { chunks(ids, 400).forEach(c => conn.run('DELETE FROM item WHERE id IN (' + c.map(() => '?').join(',') + ')', c)); cleanOrphans(conn); conn.exec('COMMIT'); }
-    catch (e) { try { conn.exec('ROLLBACK'); } catch (e2) {} throw e; }
+    try {
+      chunks(ids, 400).forEach(c => {
+        const q = c.map(() => '?').join(',');
+        conn.run('DELETE FROM avaliacao WHERE item_id IN (' + q + ')', c);
+        conn.run('DELETE FROM item WHERE id IN (' + q + ')', c);
+      });
+      cleanOrphans(conn); conn.exec('COMMIT');
+    } catch (e) { try { conn.exec('ROLLBACK'); } catch (e2) {} throw e; }
     return ids.length;
   }
   const archivedItems = conn => conn.all('SELECT * FROM v_item_arq ORDER BY tomador, parcela, nosa, sub_ref');
+
+  /* =================== SINISTROS: causas, avaliações (% apuradas) e cadeia de prejuízos =================== */
+  const causas = conn => conn.all('SELECT * FROM causa ORDER BY id');
+  const riscosLista = conn => conn.all('SELECT chave, nome FROM risco ORDER BY nome');
+  function addCausa(conn, nome, riscoChave) {
+    nome = String(nome || '').trim(); if (!nome) throw new Error('Escreva o nome da causa.');
+    const ex = conn.all('SELECT id FROM causa WHERE lower(nome)=lower(?)', [nome])[0]; if (ex) return { id: ex.id, nova: false };
+    const id = conn.all('SELECT COALESCE(MAX(id),6)+1 AS n FROM causa')[0].n;
+    conn.run('INSERT INTO causa(id,nome,risco_chave) VALUES(?,?,?)', [id, nome, riscoChave || null]); return { id, nova: true };
+  }
+  function ensureSinistro(conn, nif, referencia, num) {
+    const s = conn.all('SELECT id FROM sinistro WHERE tomador_nif=? AND referencia=? AND num=?', [nif, referencia || '', num])[0];
+    if (s) return { id: s.id, novo: false };
+    conn.run('INSERT INTO sinistro(tomador_nif,referencia,num) VALUES(?,?,?)', [nif, referencia || '', num]); return { id: conn.lastId(), novo: true };
+  }
+  function novoSinistro(conn, nif, referencia, causaId, data) {
+    const n = conn.all('SELECT COALESCE(MAX(num),0)+1 AS n FROM sinistro WHERE tomador_nif=? AND referencia=?', [nif, referencia || ''])[0].n;
+    conn.run('INSERT INTO sinistro(tomador_nif,referencia,num,causa_id,data) VALUES(?,?,?,?,?)', [nif, referencia || '', n, causaId || null, data || null]); return conn.lastId();
+  }
+  function setSinistro(conn, id, campos) {
+    const ks = Object.keys(campos).filter(k => ['causa_id', 'data', 'nota'].includes(k)); if (!ks.length) return;
+    conn.run('UPDATE sinistro SET ' + ks.map(k => k + '=?').join(',') + ' WHERE id=?', ks.map(k => campos[k] === '' ? null : campos[k]).concat([id]));
+  }
+  function setAvaliacao(conn, sinistroId, itemId, pct) {
+    const p = parseNum(pct);
+    if (p == null || p <= 0) { conn.run('DELETE FROM avaliacao WHERE sinistro_id=? AND item_id=?', [sinistroId, itemId]); return; }
+    if (p > 100) throw new Error('A percentagem não pode passar de 100.');
+    conn.run('INSERT OR REPLACE INTO avaliacao(sinistro_id,item_id,pct) VALUES(?,?,?)', [sinistroId, itemId, p]);
+  }
+  function deleteSinistro(conn, id) { conn.run('DELETE FROM avaliacao WHERE sinistro_id=?', [id]); conn.run('DELETE FROM sinistro WHERE id=?', [id]); }
+
+  /* Cadeia de prejuízos por subparcela: cada sinistro incide sobre o REMANESCENTE do anterior.
+     Ex.: 100 kg, 20% → perde 20, ficam 80; 20% de 80 → perde 16, ficam 64. O prejuízo global é o acumulado.
+     Tem direito a indemnização se o prejuízo acumulado for SUPERIOR ao PMI da causa do sinistro (PMI da tabela, por risco).
+     Não se calcula o valor da indemnização (só kg segurados, perdidos e remanescentes). */
+  function calcSinistros(conn) {
+    const itens = items(conn), idx = new Map(itens.map(r => [r.id, r]));
+    const cs = new Map(conn.all('SELECT * FROM causa').map(c => [c.id, c]));
+    const sins = conn.all('SELECT * FROM sinistro'), sinById = new Map(sins.map(s => [s.id, s]));
+    const pmi = new Map(); conn.all('SELECT pr.perfil_id AS p, r.chave AS k, pr.pmi AS pmi FROM perfil_risco pr JOIN risco r ON r.id = pr.risco_id').forEach(x => pmi.set(x.p + '|' + x.k, x.pmi));
+    const porItem = new Map();
+    conn.all('SELECT sinistro_id, item_id, pct FROM avaliacao').forEach(a => { if (!idx.has(a.item_id) || !sinById.has(a.sinistro_id) || !(a.pct > 0)) return; if (!porItem.has(a.item_id)) porItem.set(a.item_id, []); porItem.get(a.item_id).push(a); });
+    const ordem = (a, b) => { const sa = sinById.get(a.sinistro_id), sb = sinById.get(b.sinistro_id); return sa.referencia === sb.referencia ? sa.num - sb.num : (sa.referencia < sb.referencia ? -1 : 1); };
+    const out = [];
+    idx.forEach((it, id) => {
+      const lista = (porItem.get(id) || []).sort(ordem), seg = (it.ha || 0) * (it.prod_kg_ha || 0);
+      let rem = seg, direito = false, incompleto = false; const passos = [];
+      lista.forEach(a => {
+        const s = sinById.get(a.sinistro_id), c = s.causa_id ? cs.get(s.causa_id) : null, antes = rem, perda = antes * a.pct / 100;
+        rem = antes - perda; const cum = seg > 0 ? (seg - rem) / seg * 100 : 0;
+        const p = (c && c.risco_chave && it.perfil_id != null) ? pmi.get(it.perfil_id + '|' + c.risco_chave) : null, pm = p == null ? null : p;
+        const ult = pm != null && cum > pm + 1e-9; if (ult) direito = true; else if (pm == null) incompleto = true;
+        passos.push({ sinistro_id: s.id, num: s.num, referencia: s.referencia, causa_id: s.causa_id, causa: c ? c.nome : null, data: s.data, pct: a.pct, antes_kg: antes, perda_kg: perda, rem_kg: rem, cum_pct: cum, pmi: pm, ultrapassa: pm == null ? null : ult });
+      });
+      const estado = !passos.length ? 'sem prejuizo' : direito ? 'sim' : incompleto ? 'incompleto' : 'nao';
+      const ultimo = passos[passos.length - 1];
+      out.push(Object.assign({}, it, { seg_kg: seg, perda_kg: seg - rem, rem_kg: rem, pct_global: seg > 0 ? (seg - rem) / seg * 100 : 0, passos, estado, pmi_final: ultimo ? ultimo.pmi : null }));
+    });
+    return out;
+  }
+  function resumoSinistros(res) {
+    const m = new Map();
+    res.forEach(r => { if (!r.passos.length) return;
+      const a = m.get(r.nif) || { nif: r.nif, tomador: r.tomador, n_itens: 0, seg_kg: 0, perda_kg: 0, rem_kg: 0, sins: new Set(), direito: 0, incompleto: 0 };
+      a.n_itens++; a.seg_kg += r.seg_kg; a.perda_kg += r.perda_kg; a.rem_kg += r.rem_kg; r.passos.forEach(p => a.sins.add(p.referencia + '#' + p.num));
+      if (r.estado === 'sim') a.direito++; if (r.estado === 'incompleto') a.incompleto++; m.set(r.nif, a); });
+    return [...m.values()].map(a => Object.assign(a, { n_sinistros: a.sins.size, pct_global: a.seg_kg ? a.perda_kg / a.seg_kg * 100 : 0 }));
+  }
+
+  /* importa só as colunas de percentagem (ex.: "% 1ª Avaliação/Sinistro") de uma tabela igual à do parcelário.
+     As subparcelas têm de existir já no parcelário. As contas (perdas, remanescentes, cadeia) calculam-se, não se carregam. */
+  function importSinistros(conn, rows, fileName, opts) {
+    opts = opts || {};
+    const rep = { ficheiro: fileName || '', colunas: [], linhas: 0, semParcela: 0, semPrejuizo: 0, semItem: [], ambiguas: 0, sinistrosNovos: 0, novas: 0, atualizadas: 0, iguais: 0, avisos: [] };
+    if (!rows || !rows.length) { rep.avisos.push('O ficheiro não tem linhas.'); return rep; }
+    const heads = Object.keys(rows[0]), H = {}; heads.forEach(h => { const k = norm(h); if (!(k in H)) H[k] = h; });
+    const col = (...ks) => { for (const k of ks) if (H[k]) return H[k]; return null; };
+    const C = { apolice: col('APOLICE'), tomador: col('TOMADOR'), nif: col('NIF'), parcela: col('PARCELA'), subparcela: col('SUBPARCELA'), comb: col('PARCELASUBPARCELA') };
+    if (!C.parcela && !C.comb) { rep.avisos.push('Faltam as colunas da parcela (PARCELA/SUBPARCELA).'); return rep; }
+    const pcols = []; heads.forEach(h => { const m = String(h).match(/^\s*%\s*(\d+)\s*[ªº°]?\s*(aval|sinistro)/i); if (m) pcols.push({ h, k: Number(m[1]), f: 1 }); });
+    if (!pcols.length) { rep.avisos.push('Não encontrei colunas de percentagem (por exemplo "% 1ª Avaliação/Sinistro").'); return rep; }
+    pcols.sort((a, b) => a.k - b.k);
+    pcols.forEach(pc => { let mx = 0; rows.forEach(r => { const v = parseNum(r[pc.h]); if (v != null && v > mx) mx = v; }); pc.f = (mx > 0 && mx <= 1) ? 100 : 1; });
+    rep.colunas = pcols.map(p => p.k);
+    const refFiltro = opts.referencia != null ? String(opts.referencia).trim() : '';
+    conn.exec('BEGIN');
+    try {
+      rows.forEach((row, idx) => {
+        const linha = idx + 2;
+        let P = idStr(C.parcela ? row[C.parcela] : null), subTxt = null;
+        if (C.comb && row[C.comb] != null && String(row[C.comb]).includes('/')) { const t = String(row[C.comb]).split('/'); P = P || (t[0] || '').trim(); subTxt = (t[1] || '').trim().replace(',', '.') || null; }
+        if (!subTxt) subTxt = subStr(C.subparcela ? row[C.subparcela] : null);
+        if (!/^\d+$/.test(P || '') || !/^\d+(\.\d+)?$/.test(subTxt || '')) { rep.semParcela++; return; }
+        const vals = pcols.map(pc => { const v = parseNum(row[pc.h]); return { k: pc.k, pct: v == null ? 0 : Math.round(v * pc.f * 1e6) / 1e6 }; }).filter(x => x.pct > 0);
+        if (!vals.length) { rep.semPrejuizo++; return; }
+        rep.linhas++;
+        const nif = idStr(C.nif ? row[C.nif] : null), nome = txt(C.tomador ? row[C.tomador] : null), apolice = txt(C.apolice ? row[C.apolice] : null);
+        const nifKey = nif ? nif : (nome ? 'SEM-NIF:' + norm(nome).slice(0, 24) : 'SEM-TOMADOR');
+        const nosa = parseInt(subTxt, 10), subRef = subTxt === String(nosa) ? '' : subTxt;
+        let cand = conn.all(`SELECT i.id AS id, a.apolice AS apolice, a.referencia AS referencia FROM item i JOIN adesao a ON a.id=i.adesao_id JOIN subparcela s ON s.id=i.subparcela_id
+          WHERE s.parcela=? AND s.nosa=? AND i.sub_ref=? AND a.tomador_nif=? AND i.oculto_em IS NULL`, [P, nosa, subRef, nifKey]);
+        if (refFiltro) cand = cand.filter(c => c.referencia === refFiltro);
+        if (!cand.length) { rep.semItemTotal = (rep.semItemTotal || 0) + 1; if (rep.semItem.length < 100) rep.semItem.push('Linha ' + linha + ' (' + P + '/' + subTxt + '): não existe no parcelário'); return; }
+        if (cand.length > 1) { rep.ambiguas++; const pref = apolice ? cand.filter(c => c.apolice === apolice) : []; if (pref.length) cand = pref; }
+        const item = cand[0];
+        vals.forEach(v => {
+          const s = ensureSinistro(conn, nifKey, item.referencia, v.k); if (s.novo) rep.sinistrosNovos++;
+          const ex = conn.all('SELECT pct FROM avaliacao WHERE sinistro_id=? AND item_id=?', [s.id, item.id])[0];
+          if (!ex) { conn.run('INSERT INTO avaliacao(sinistro_id,item_id,pct) VALUES(?,?,?)', [s.id, item.id, v.pct]); rep.novas++; }
+          else if (Math.abs(ex.pct - v.pct) > 1e-9) { conn.run('UPDATE avaliacao SET pct=? WHERE sinistro_id=? AND item_id=?', [v.pct, s.id, item.id]); rep.atualizadas++; }
+          else rep.iguais++;
+        });
+      });
+      conn.exec('COMMIT');
+    } catch (e) { try { conn.exec('ROLLBACK'); } catch (e2) {} throw e; }
+    rep.semItemTotal = rep.semItemTotal || 0;
+    return rep;
+  }
 
   /* =================== DADOS DO iSIP/IFAP (guardados uma vez por subparcela) =================== */
   function roundCoords(c, d) { d = d == null ? 6 : d; return typeof c[0] === 'number' ? c.map(x => +x.toFixed(d)) : c.map(x => roundCoords(x, d)); }
@@ -398,6 +558,8 @@ DELETE FROM perfil WHERE id NOT IN (SELECT perfil_id FROM item WHERE perfil_id I
     { t: 'tomador', k: 'nif', n: 'NEW.nif', o: 'OLD.nif' }, { t: 'parcela', k: 'parcela', n: 'NEW.parcela', o: 'OLD.parcela' }, { t: 'cultura', k: 'id', n: 'NEW.id', o: 'OLD.id' },
     { t: 'risco', k: 'id', n: 'NEW.id', o: 'OLD.id' }, { t: 'perfil', k: 'id', n: 'NEW.id', o: 'OLD.id' },
     { t: 'perfil_risco', k: "perfil_id || '|' || risco_id", n: "NEW.perfil_id || '|' || NEW.risco_id", o: "OLD.perfil_id || '|' || OLD.risco_id" },
+    { t: 'causa', k: 'id', n: 'NEW.id', o: 'OLD.id' }, { t: 'sinistro', k: 'id', n: 'NEW.id', o: 'OLD.id' },
+    { t: 'avaliacao', k: "sinistro_id || '|' || item_id", n: "NEW.sinistro_id || '|' || NEW.item_id", o: "OLD.sinistro_id || '|' || OLD.item_id" },
     { t: 'adesao', k: 'id', n: 'NEW.id', o: 'OLD.id' }, { t: 'subparcela', k: 'id', n: 'NEW.id', o: 'OLD.id' }, { t: 'item', k: 'id', n: 'NEW.id', o: 'OLD.id' }, { t: 'importacao', k: 'id', n: 'NEW.id', o: 'OLD.id' }];
   function enableTracking(conn) {
     conn.exec('CREATE TABLE IF NOT EXISTS _alt(t TEXT NOT NULL, k TEXT NOT NULL, PRIMARY KEY(t, k)); CREATE TABLE IF NOT EXISTS _del(t TEXT NOT NULL, k TEXT NOT NULL, PRIMARY KEY(t, k));');
@@ -413,7 +575,7 @@ DELETE FROM perfil WHERE id NOT IN (SELECT perfil_id FROM item WHERE perfil_id I
   }
   function clearTouched(conn) { ['_alt', '_del'].forEach(t => { try { conn.exec('DELETE FROM ' + t); } catch (e) {} }); }
 
-  const API = { TRACK, enableTracking, pendingCount, clearTouched, SCHEMA, ensureSchema, migrate, clearAll, importRows, items, counts, aggregate, totals,
+  const API = { causas, riscosLista, addCausa, ensureSinistro, novoSinistro, setSinistro, setAvaliacao, deleteSinistro, calcSinistros, resumoSinistros, importSinistros, TRACK, enableTracking, pendingCount, clearTouched, SCHEMA, ensureSchema, migrate, clearAll, importRows, items, counts, aggregate, totals,
     archive, restore, deleteItems, cleanOrphans, archivedItems, fromLookup, saveIfap, geomOf, parseNum, pmiPct, isoDate, norm, canonRisk };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.DB = API;
 })(typeof window !== 'undefined' ? window : globalThis);

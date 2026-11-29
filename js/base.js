@@ -28,8 +28,8 @@
 
   /* ---------- colunas da tabela de subparcelas ---------- */
   const COLS = [
-    { k: 'tomador', t: 'Tomador' }, { k: 'apolice', t: 'Apólice', f: r => r.apolice + ' / ' + r.adesao_n },
-    { k: 'parcela', t: 'Parcela / Sub.', f: r => r.parcela + ' / ' + (r.sub_ref || r.nosa) }, { k: 'concelho', t: 'Concelho' }, { k: 'cultura', t: 'Cultura' },
+    { k: 'tomador', t: 'Tomador' }, { k: 'apolice', t: 'Apólice', f: r => r.apolice + ' / ' + r.adesao_n }, { k: 'referencia', t: 'Ref.' },
+    { k: 'parcela', t: 'Parcela / Sub.', f: r => r.parcela + ' / ' + (r.sub_ref || r.nosa) }, { k: 'concelho', t: 'Concelho' }, { k: 'cultura_grupo', t: 'Cultura', tip: r => CULT.detalhe(r.cultura) },
     { k: 'ha', t: 'Ha', n: 1, f: r => nf(r.ha, 4) }, { k: 'prod_kg_ha', t: 'Prod. (kg/ha)', n: 1, f: r => nf(r.prod_kg_ha, 2) },
     { k: 'preco_eur_kg', t: 'Preço (€/kg)', n: 1, f: r => nf(r.preco_eur_kg, 3) }, { k: 'producao_kg', t: 'Produção (kg)', n: 1, f: r => nf(r.producao_kg, 0) },
     { k: 'capital_eur', t: 'Capital (€)', n: 1, f: r => nf(r.capital_eur, 2) }, { k: 'ifap_estado', t: 'Polígono', f: r => r.ifap_estado === 'subparcela' ? '✓' : r.ifap_estado === 'parcela_inteira' ? 'parcela' : r.ifap_estado ? '✗' : '' }
@@ -42,26 +42,29 @@
     if (values.includes(cur)) el.value = cur;
   }
   function reload() {
-    ALL = DB.items(conn());
+    ALL = DB.items(conn()).map(r => { r.cultura_grupo = CULT.grupo(r.cultura); return r; });
     const uniq = k => [...new Set(ALL.map(r => r[k]).filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'pt'));
-    fillSelect('fCult', uniq('cultura'), '(todas as culturas)'); fillSelect('fConc', uniq('concelho'), '(todos os concelhos)'); fillSelect('fApol', uniq('apolice'), '(todas as apólices)');
+    fillSelect('fCult', uniq('cultura_grupo'), '(todas as culturas)'); fillSelect('fRef', uniq('referencia'), '(todas as referências)'); fillSelect('selRef', uniq('referencia'), '(escolha a referência)');
+    const tms = new Map(); ALL.forEach(r => tms.set(r.nif, r.tomador));
+    $('dlTom').innerHTML = [...tms.entries()].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'pt')).map(([nif, nome]) => '<option value="' + esc(nome + ' (' + nif + ')') + '"></option>').join(''); fillSelect('fConc', uniq('concelho'), '(todos os concelhos)'); fillSelect('fApol', uniq('apolice'), '(todas as apólices)');
     const c = DB.counts(conn()), i = Store.info;
     $('dbinfo').textContent = c.itens ? c.tomadores + ' tomador(es) · ' + c.adesoes + ' adesão(ões) · ' + c.subparcelas + ' subparcela(s) · ' + c.com_poligono + ' com polígono'
       + (i.raw ? ' · base: ' + nf(i.raw / 1024, 1) + ' KB (compactada: ' + nf(i.gz / 1024, 1) + ' KB)' : '') : 'A base está vazia. Comece por importar um Excel.';
     applyFilters(); renderArquivo();
   }
   function applyFilters() {
-    const q = DB.norm($('fTom').value), c = $('fCult').value, co = $('fConc').value, ap = $('fApol').value;
-    FIL = ALL.filter(r => (!q || DB.norm(r.tomador).includes(q) || String(r.nif).includes(q)) && (!c || r.cultura === c) && (!co || r.concelho === co) && (!ap || r.apolice === ap));
+    const tv = $('fTom').value, tn = tv.match(/\(([^()]+)\)\s*$/), q = tn ? '' : DB.norm(tv), nifSel = tn ? tn[1] : '';
+    const c = $('fCult').value, co = $('fConc').value, ap = $('fApol').value, rf = $('fRef').value;
+    FIL = ALL.filter(r => (!nifSel || String(r.nif) === nifSel) && (!q || DB.norm(r.tomador).includes(q) || String(r.nif).includes(q)) && (!c || r.cultura_grupo === c) && (!co || r.concelho === co) && (!ap || r.apolice === ap) && (!rf || r.referencia === rf));
     const tot = DB.totals(FIL);
     $('tot').innerHTML = FIL.length + ' de ' + ALL.length + ' subparcelas · ' + nf(tot.ha, 4) + ' ha · capital ' + nf(tot.capital, 2) + ' €';
     const subs = new Set(FIL.map(r => r.subparcela_id)), sem = new Set(FIL.filter(r => !r.ifap_estado).map(r => r.subparcela_id)), com = new Set(FIL.filter(r => r.ifap_estado === 'subparcela' || r.ifap_estado === 'parcela_inteira').map(r => r.subparcela_id));
     $('ifapInfo').textContent = FIL.length ? com.size + ' de ' + subs.size + ' subparcelas filtradas já têm polígono · ' + sem.size + ' por obter.' : '';
     render();
   }
-  ['fCult', 'fConc', 'fApol'].forEach(id => { $(id).onchange = applyFilters; });
+  ['fCult', 'fConc', 'fApol', 'fRef'].forEach(id => { $(id).onchange = applyFilters; });
   $('fTom').oninput = applyFilters;
-  $('fClear').onclick = () => { $('fTom').value = ''; ['fCult', 'fConc', 'fApol'].forEach(id => { $(id).value = ''; }); applyFilters(); };
+  $('fClear').onclick = () => { $('fTom').value = ''; ['fCult', 'fConc', 'fApol', 'fRef'].forEach(id => { $(id).value = ''; }); applyFilters(); };
 
   /* ---------- tabelas ---------- */
   function setTab(t) { tab = t; $('tabSub').className = t === 'sub' ? 'on' : ''; $('tabCult').className = t === 'cult' ? 'on' : ''; $('tabTom').className = t === 'tom' ? 'on' : ''; render(); }
@@ -69,9 +72,9 @@
   function render() {
     if (!FIL.length) { $('tbl').innerHTML = '<div class="note">' + (ALL.length ? 'Nenhuma subparcela com estes filtros.' : 'Sem dados. Importe um Excel para começar.') + '</div>'; return; }
     if (tab === 'cult') {
-      const ag = DB.aggregate(FIL, r => r.cultura || '(sem cultura)').sort((a, b) => b.capital - a.capital);
+      const ag = DB.aggregate(FIL, r => r.cultura_grupo).sort((a, b) => b.capital - a.capital);
       $('tbl').innerHTML = '<table class="t"><tr><th>Cultura</th><th class="n">Subparcelas</th><th class="n">Ha</th><th class="n">Produtividade média (kg/ha)</th><th class="n">Preço médio (€/kg)</th><th class="n">Produção (kg)</th><th class="n">Capital (€)</th></tr>' +
-        ag.map(a => '<tr data-k="' + esc(a.key) + '"><td>' + esc(a.label) + '</td><td class="n">' + a.n + '</td><td class="n">' + nf(a.ha, 4) + '</td><td class="n">' + nf(a.prod_kg_ha, 2) + '</td><td class="n">' + nf(a.preco_medio, 3) + '</td><td class="n">' + nf(a.prod_kg, 0) + '</td><td class="n">' + nf(a.capital, 2) + '</td></tr>').join('') +
+        ag.map(a => { const bl = CULT.balao(FIL, a.key); return '<tr data-k="' + esc(a.key) + '"><td' + (bl ? ' title="' + esc(bl) + '"' : '') + '>' + esc(a.label) + (/junta/.test(bl) ? ' ⓘ' : '') + '</td><td class="n">' + a.n + '</td><td class="n">' + nf(a.ha, 4) + '</td><td class="n">' + nf(a.prod_kg_ha, 2) + '</td><td class="n">' + nf(a.preco_medio, 3) + '</td><td class="n">' + nf(a.prod_kg, 0) + '</td><td class="n">' + nf(a.capital, 2) + '</td></tr>'; }).join('') +
         '</table><div class="note">Clique numa cultura para ver as respetivas subparcelas.</div>';
     } else if (tab === 'tom') {
       const ag = DB.aggregate(FIL, r => r.nif, r => r.tomador).sort((a, b) => a.label.localeCompare(b.label, 'pt'));
@@ -82,7 +85,7 @@
       const rows = FIL.slice().sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x == null ? '' : x).localeCompare(String(y == null ? '' : y), 'pt')) * sortDir; });
       const MAX = 500;
       $('tbl').innerHTML = '<table class="t"><tr>' + COLS.map(c => '<th data-sort="' + c.k + '" class="' + (c.n ? 'n' : '') + '">' + c.t + (sortKey === c.k ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>').join('') + (canWrite() ? '<th></th>' : '') + '</tr>' +
-        rows.slice(0, MAX).map(r => '<tr data-id="' + r.id + '">' + COLS.map(c => '<td class="' + (c.n ? 'n' : '') + '">' + esc(c.f ? c.f(r) : r[c.k]) + '</td>').join('') + (canWrite() ? '<td class="act"><button class="mini" type="button" data-act="arq" data-id="' + r.id + '">ocultar</button><button class="mini danger" type="button" data-act="del" data-id="' + r.id + '">apagar</button></td>' : '') + '</tr>').join('') +
+        rows.slice(0, MAX).map(r => '<tr data-id="' + r.id + '">' + COLS.map(c => '<td class="' + (c.n ? 'n' : '') + '"' + (c.tip ? ' title="' + esc(c.tip(r)) + '"' : '') + '>' + esc(c.f ? c.f(r) : r[c.k]) + '</td>').join('') + (canWrite() ? '<td class="act"><button class="mini" type="button" data-act="arq" data-id="' + r.id + '">ocultar</button><button class="mini danger" type="button" data-act="del" data-id="' + r.id + '">apagar</button></td>' : '') + '</tr>').join('') +
         '</table>' + (rows.length > MAX ? '<div class="note">A mostrar ' + MAX + ' de ' + rows.length + ' linhas. Use os filtros para ver as restantes (o CSV leva todas).</div>' : '');
     }
   }
@@ -120,9 +123,9 @@
       let html;
       try {
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true });
-        const rep = DB.importRows(conn(), pickSheet(wb), f.name, { preencherAcima: $('chkFill').checked });
+        const rep = DB.importRows(conn(), pickSheet(wb), f.name, { preencherAcima: $('chkFill').checked, referencia: $('impRef').value });
         const ign = rep.linhasIgnoradas.length ? IGN.push({ nome: f.name, lista: rep.linhasIgnoradas }) - 1 : -1;
-        html = '<div class="rep"><b>' + esc(f.name) + '</b>' + rep.linhas + ' linhas lidas: <b style="display:inline">' + rep.novos + ' novas</b>, ' + rep.atualizados + ' atualizadas, ' + rep.iguais + ' já existiam' + (rep.ignoradas ? ', <b style="display:inline;color:var(--err)">' + rep.ignoradas + ' ignoradas</b>' : '') + (rep.vazias ? ', ' + rep.vazias + ' linhas vazias saltadas' : '') + '.' +
+        html = '<div class="rep"><b>' + esc(f.name) + '</b>' + rep.linhas + ' linhas lidas' + (rep.referencia ? ' (referência ' + esc(rep.referencia) + ')' : '') + ': <b style="display:inline">' + rep.novos + ' novas</b>, ' + rep.atualizados + ' atualizadas, ' + rep.iguais + ' já existiam' + (rep.ignoradas ? ', <b style="display:inline;color:var(--err)">' + rep.ignoradas + ' ignoradas</b>' : '') + (rep.vazias ? ', ' + rep.vazias + ' linhas vazias saltadas' : '') + '.' +
           (rep.grupos.length ? '<div>' + esc(rep.grupos.join(' ')) + '</div>' : '') +
           (rep.semAdesao ? '<div>' + rep.semAdesao + ' linhas importadas sem nº de adesão (apólices individuais): ficam como “sem nº” + NIF.</div>' : '') +
           (rep.incompletas.length ? '<details><summary>' + rep.incompletas.length + ' linhas importadas com campos em falta</summary>' + rep.incompletas.slice(0, 30).map(m => '<div>' + esc(m) + '</div>').join('') + '</details>' : '') +
@@ -140,34 +143,55 @@
     await publish();
   });
 
-  /* ---------- polígonos do IFAP (guardados uma vez na base) ---------- */
+  /* ---------- polígonos do IFAP (guardados uma vez na base; uma consulta por parcela) ---------- */
+  let ifapParar = false;
+  $('btnIfapStop').onclick = () => { ifapParar = true; $('ifapProg').textContent += ' A parar…'; };
   $('btnIfap').onclick = async () => {
     if (!canWrite()) return;
-    const retry = $('chkRetry').checked, seen = new Set(), todo = [];
-    FIL.forEach(r => { if (seen.has(r.subparcela_id)) return; seen.add(r.subparcela_id); if (!r.ifap_estado || (retry && r.ifap_estado === 'nao_encontrada')) todo.push(r); });
-    if (!todo.length) { $('ifapProg').textContent = 'Todas as subparcelas filtradas já foram consultadas no IFAP.'; return; }
-    $('btnIfap').disabled = true; let feitas = 0, erros = 0; const queue = todo.slice();
-    const upd = () => { $('ifapProg').textContent = 'IFAP: ' + feitas + ' de ' + todo.length + ' consultadas' + (erros ? ' · ' + erros + ' com falha (repita mais tarde)' : '') + '…'; };
+    const retry = $('chkRetry').checked, seen = new Set(), porParcela = new Map();
+    FIL.forEach(r => {
+      if (seen.has(r.subparcela_id)) return; seen.add(r.subparcela_id);
+      if (!r.ifap_estado || (retry && r.ifap_estado === 'nao_encontrada')) { if (!porParcela.has(r.parcela)) porParcela.set(r.parcela, []); porParcela.get(r.parcela).push({ id: r.subparcela_id, nosa: r.nosa }); }
+    });
+    const total = [...porParcela.values()].reduce((s, l) => s + l.length, 0);
+    if (!total) { $('ifapProg').textContent = 'Todas as subparcelas mostradas já foram consultadas no IFAP.'; return; }
+    $('btnIfap').disabled = true; $('btnIfapStop').hidden = false; ifapParar = false;
+    const st = { ok: 0, parcela: 0, nao: 0, erro: 0 }; let feitas = 0, primeiroErro = ''; const queue = [...porParcela.entries()];
+    const resumo = () => st.ok + ' com polígono' + (st.parcela ? ', ' + st.parcela + ' só com a parcela inteira' : '') + (st.nao ? ', ' + st.nao + ' não encontradas no IFAP' : '') + (st.erro ? ', ' + st.erro + ' com falha' : '');
+    const upd = () => { $('ifapProg').textContent = 'IFAP: ' + feitas + ' de ' + total + ' consultadas (' + resumo() + ')…'; };
     upd();
     const worker = async () => {
-      while (queue.length) {
-        const r = queue.shift(); let res;
-        try { res = await IFAP.lookup(r.parcela, r.nosa); } catch (e) { res = { err: e.message }; }
-        if (res.err) erros++; else DB.saveIfap(conn(), r.subparcela_id, DB.fromLookup(res));
-        feitas++; upd();
+      while (queue.length && !ifapParar) {
+        const [P, subs] = queue.shift(); let res, fb = null;
+        try { res = await IFAP.lookupParcel(P); } catch (e) { res = { err: e.message }; }
+        if (res.err) { st.erro += subs.length; feitas += subs.length; primeiroErro = primeiroErro || res.err; upd(); continue; }
+        for (const s of subs) {
+          const feats = res.features.filter(f => String((f.properties || {}).NOSA) === String(s.nosa));
+          let rec = null;
+          if (feats.length) rec = DB.fromLookup({ ok: { features: feats } });
+          else {
+            if (fb === null) { try { fb = await IFAP.lookupParcelLayer(P); } catch (e) { fb = { err: e.message }; } }
+            rec = fb.parcela ? DB.fromLookup({ parcela: fb.parcela }) : (fb.err ? null : DB.fromLookup({ nao: true }));
+            if (!rec) { st.erro++; feitas++; primeiroErro = primeiroErro || fb.err; continue; }
+          }
+          DB.saveIfap(conn(), s.id, rec); feitas++;
+          if (rec.estado === 'subparcela') st.ok++; else if (rec.estado === 'parcela_inteira') st.parcela++; else st.nao++;
+        }
+        upd();
       }
     };
     await Promise.all([worker(), worker(), worker()]);
     try { await Store.save(); } catch (e) {}
-    $('btnIfap').disabled = false; $('ifapProg').textContent = 'Concluído: ' + (feitas - erros) + ' guardadas' + (erros ? ', ' + erros + ' com falha (clique outra vez para repetir)' : '') + '.';
-    reload();
-    await publish();
+    $('btnIfap').disabled = false; $('btnIfapStop').hidden = true;
+    reload(); const nMapa = mostrarNoMapa(); await publish();
+    $('ifapProg').textContent = (ifapParar ? 'Parado. ' : 'Concluído. ') + resumo() + '.' + (st.erro ? ' Motivo da falha: ' + primeiroErro + '. Clique outra vez para repetir essas.' : '') +
+      (nMapa ? ' ' + nMapa + ' polígono(s) no mapa (use “Centrar nos polígonos”).' : '');
   };
 
   /* ---------- mapa ---------- */
   const colorOf = r => { const keys = [...new Set(ALL.map(x => x.cultura || ''))].sort(); return GEO.colorFor(Math.max(0, keys.indexOf(r.cultura || ''))); };
   function popupHtml(r, g) {
-    const rows = [['Tomador', r.tomador], ['NIF', r.nif], ['Apólice / adesão', r.apolice + ' / ' + r.adesao_n], ['Parcela / sub.', r.parcela + ' / ' + (r.sub_ref || r.nosa)], ['Concelho', r.concelho], ['Cultura', r.cultura],
+    const rows = [['Tomador', r.tomador], ['NIF', r.nif], ['Apólice / adesão', r.apolice + ' / ' + r.adesao_n], ['Parcela / sub.', r.parcela + ' / ' + (r.sub_ref || r.nosa)], ['Concelho', r.concelho], ['Cultura', r.cultura_grupo], ['Cultura (detalhe)', r.cultura], ['Referência', r.referencia],
       ['Ha (seguro)', nf(r.ha, 4)], ['Produtividade (kg/ha)', nf(r.prod_kg_ha, 2)], ['Preço (€/kg)', nf(r.preco_eur_kg, 3)], ['Produção (kg)', nf(r.producao_kg, 0)], ['Capital (€)', nf(r.capital_eur, 2)],
       ['IFAP: classe', g.ifap_classe], ['IFAP: grau de cobertura', g.ifap_grau_cob], ['IFAP: abandono', g.ifap_abandono], ['IFAP: área (ha)', g.ifap_area_m2 ? nf(g.ifap_area_m2 / 10000, 4) : ''],
       ['IFAP: polígono', g.ifap_estado === 'parcela_inteira' ? 'parcela inteira (subparcela não encontrada)' : '']];
@@ -183,11 +207,13 @@
     const o = { layer, marker, feat, pt, color }; drawn.set(r.subparcela_id, o); return o;
   }
   function clearMap() { group.clearLayers(); ptGroup.clearLayers(); drawn.clear(); }
-  $('btnMap').onclick = () => {
+  function mostrarNoMapa() {
     clearMap(); const seen = new Set(); let n = 0;
     FIL.forEach(r => { if (seen.has(r.subparcela_id) || !r.ifap_estado || r.ifap_estado === 'nao_encontrada') return; seen.add(r.subparcela_id); if (drawItem(r)) n++; });
-    $('ifapProg').textContent = n ? n + ' polígonos no mapa. Clique em “Centrar nos polígonos” para os ver.' : 'Ainda não há polígonos para mostrar: clique em “Obter polígonos do IFAP”.';
-  };
+    $('ifapProg').textContent = n ? n + ' polígono(s) no mapa. Clique em “Centrar nos polígonos” para os ver.' : 'Ainda não há polígonos para mostrar: clique em “Obter polígonos do IFAP”.';
+    return n;
+  }
+  $('btnMap').onclick = () => { mostrarNoMapa(); };
   $('btnFit').onclick = () => { if (group.getLayers().length) map.fitBounds(group.getBounds().pad(.2)); };
   function focusOnMap(r) {
     const o = drawItem(r); if (!o) { $('ifapProg').textContent = 'Esta subparcela ainda não tem polígono: use “Obter polígonos do IFAP”.'; return; }
@@ -205,7 +231,7 @@
       if (seen.has(r.id) || r.ifap_estado === 'nao_encontrada' || !r.ifap_estado) return; seen.add(r.id);
       const g = DB.geomOf(conn(), r.subparcela_id); if (!g) return; const feat = { type: 'Feature', properties: {}, geometry: g.geometry };
       list.push({ name: r.parcela + '/' + (r.sub_ref || r.nosa), features: [feat], pt: GEO.labelPoint([feat]), color: colorOf(r), attrs: {
-        Tomador: r.tomador, NIF: r.nif, Apolice: r.apolice, Adesao: r.adesao_n, Inicio: r.inicio, Parcela: r.parcela, Subparcela: r.nosa, Concelho: r.concelho, Cultura: r.cultura,
+        Tomador: r.tomador, NIF: r.nif, Apolice: r.apolice, Adesao: r.adesao_n, Inicio: r.inicio, Parcela: r.parcela, Subparcela: r.nosa, Concelho: r.concelho, Cultura: r.cultura_grupo, Cultura_detalhe: r.cultura, Referencia: r.referencia,
         Ha: r.ha, 'Produtividade_kg_ha': r.prod_kg_ha, 'Preco_eur_kg': r.preco_eur_kg, 'Producao_kg': r.producao_kg == null ? '' : r.producao_kg.toFixed(0), 'Capital_eur': r.capital_eur == null ? '' : r.capital_eur.toFixed(2),
         IFAP_classe: g.ifap_classe, IFAP_grau_cob: g.ifap_grau_cob, IFAP_abandono: g.ifap_abandono, IFAP_area_ha: g.ifap_area_m2 ? (g.ifap_area_m2 / 10000).toFixed(4) : '',
         Poligono: g.ifap_estado === 'parcela_inteira' ? 'Parcela inteira (subparcela não encontrada)' : 'Subparcela' } });
@@ -214,9 +240,9 @@
     download('agroperit-parcelario.kml', GEO.buildKML(list, { points: $('optPts').checked, title: 'AGROPERIT Parcelário' }), 'application/vnd.google-earth.kml+xml');
   };
   $('btnCsv').onclick = () => {
-    const cols = COLS.filter(c => c.k !== 'ifap_estado'), head = ['Tomador', 'NIF', 'Apólice', 'Adesão', 'Início', 'Parcela', 'Subparcela', 'Concelho', 'Cultura', 'Ha', 'Produtividade (kg/ha)', 'Preço (€/kg)', 'Produção (kg)', 'Capital (€)', 'Polígono IFAP'];
+    const cols = COLS.filter(c => c.k !== 'ifap_estado'), head = ['Tomador', 'NIF', 'Apólice', 'Adesão', 'Início', 'Parcela', 'Subparcela', 'Concelho', 'Cultura', 'Cultura (descrição original)', 'Referência', 'Ha', 'Produtividade (kg/ha)', 'Preço (€/kg)', 'Produção (kg)', 'Capital (€)', 'Polígono IFAP'];
     const q = v => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"', n = (v, d) => v == null ? '' : Number(v).toFixed(d).replace('.', ',');
-    const lines = [head.map(q).join(';')].concat(FIL.map(r => [q(r.tomador), q(r.nif), q(r.apolice), q(r.adesao_n), q(r.inicio), q(r.parcela), q(r.sub_ref || r.nosa), q(r.concelho), q(r.cultura), n(r.ha, 4), n(r.prod_kg_ha, 2), n(r.preco_eur_kg, 3), n(r.producao_kg, 0), n(r.capital_eur, 2), q(r.ifap_estado || '')].join(';')));
+    const lines = [head.map(q).join(';')].concat(FIL.map(r => [q(r.tomador), q(r.nif), q(r.apolice), q(r.adesao_n), q(r.inicio), q(r.parcela), q(r.sub_ref || r.nosa), q(r.concelho), q(r.cultura_grupo), q(r.cultura), q(r.referencia), n(r.ha, 4), n(r.prod_kg_ha, 2), n(r.preco_eur_kg, 3), n(r.producao_kg, 0), n(r.capital_eur, 2), q(r.ifap_estado || '')].join(';')));
     void cols; download('agroperit-subparcelas.csv', '\ufeff' + lines.join('\r\n'), 'text/csv;charset=utf-8');
   };
 
@@ -251,15 +277,19 @@
     const n = DB.deleteItems(conn(), ids); await depoisDeAlterar(n + ' subparcela(s) apagada(s) de vez.');
   }
   $('btnArq').onclick = () => doArchive(FIL.map(r => r.id));
+  $('btnArqRef').onclick = () => { const v = $('selRef').value; if (!v) { $('gerirMsg').textContent = 'Escolha primeiro a referência (por exemplo, o ano).'; return; } doArchive(ALL.filter(r => r.referencia === v).map(r => r.id)); };
   $('btnDel').onclick = () => doDelete(FIL.map(r => r.id));
   function renderArquivo() {
     if (!canWrite()) return;
     const arq = DB.archivedItems(conn()), ag = DB.aggregate(arq, r => r.nif, r => r.tomador).sort((a, b) => a.label.localeCompare(b.label, 'pt'));
     $('arqInfo').textContent = arq.length ? arq.length + ' subparcela(s) arquivada(s), de ' + ag.length + ' tomador(es). Não aparecem em mais nenhum sítio.' : 'O arquivo-morto está vazio.';
-    $('arqList').innerHTML = ag.map(a => '<div class="item"><span><b>' + esc(a.label) + '</b>' + a.n + ' subparcela(s) · ' + nf(a.ha, 2) + ' ha</span><button class="mini" type="button" data-rest="' + esc(a.key) + '">Restaurar</button></div>').join('');
+    const refs = DB.aggregate(arq, r => r.referencia || '(sem referência)');
+    $('arqList').innerHTML = refs.map(a => '<div class="item"><span><b>Referência ' + esc(a.label) + '</b>' + a.n + ' subparcela(s)</span><button class="mini" type="button" data-restref="' + esc(a.key) + '">Restaurar</button></div>').join('') + ag.map(a => '<div class="item"><span><b>' + esc(a.label) + '</b>' + a.n + ' subparcela(s) · ' + nf(a.ha, 2) + ' ha</span><button class="mini" type="button" data-rest="' + esc(a.key) + '">Restaurar</button></div>').join('');
     $('btnRestAll').hidden = !arq.length; $('btnPurge').hidden = !arq.length;
   }
   $('arqList').onclick = async e => {
+    const br = e.target.closest && e.target.closest('button[data-restref]');
+    if (br && canWrite()) { const kr = br.getAttribute('data-restref'), idr = DB.archivedItems(conn()).filter(r => (r.referencia || '(sem referência)') === kr).map(r => r.id); DB.restore(conn(), idr); await depoisDeAlterar(idr.length + ' subparcela(s) restaurada(s) (referência ' + kr + ').'); return; }
     const bt = e.target.closest && e.target.closest('button[data-rest]'); if (!bt || !canWrite()) return;
     const k = bt.getAttribute('data-rest'), ids = DB.archivedItems(conn()).filter(r => r.nif === k).map(r => r.id);
     DB.restore(conn(), ids); await depoisDeAlterar(ids.length + ' subparcela(s) restaurada(s).');
@@ -286,12 +316,9 @@
     reload(); $('gerirMsg').textContent = 'Tudo apagado' + (CLOUD ? ' (também na nuvem)' : '') + '. Pode começar com uma base limpa.';
   };
 
-  /* ---------- modo nuvem: login por convite, perfis e publicação ---------- */
-  const CLOUD_LINK = /type=(invite|recovery)/.test(location.hash || '');
+  /* ---------- modo nuvem: perfis e publicação (o login, por convite, está em gate.js) ---------- */
   let CLOUD = false, ROLE = 'admin', PUBLISHING = false;
   function canWrite() { return !CLOUD || ROLE === 'admin'; }
-  function showMsg(t) { const m = $('lgMsg'); m.hidden = !t; m.textContent = t || ''; }
-  function showLogin(mode) { $('login').hidden = false; $('loginForm').hidden = mode === 'pw'; $('pwForm').hidden = mode !== 'pw'; }
   function applyRole() {
     const adm = canWrite();
     $('secImport').hidden = !adm; $('btnIfap').hidden = !adm; $('lblRetry').hidden = !adm; $('secGerir').hidden = !adm;
@@ -309,16 +336,6 @@
     } catch (e) { $('nuvemMsg').textContent = 'Não foi possível descarregar: ' + e.message; }
     reload();
   }
-  async function enterApp() {
-    try {
-      ROLE = await Cloud.role();
-      if (!ROLE) { await Cloud.signOut(); showLogin('login'); showMsg('Esta conta não tem acesso. Peça um convite ao administrador.'); return; }
-      $('login').hidden = true; showMsg(''); applyRole();
-      const s = await Cloud.session();
-      $('nuvemTxt').textContent = ((s && s.user && s.user.email) || '') + ' · ' + (ROLE === 'admin' ? 'administrador (pode carregar dados)' : 'consulta');
-      await loadFromCloud();
-    } catch (e) { showLogin('login'); showMsg('Não foi possível entrar: ' + e.message); }
-  }
   async function publish() {
     if (!CLOUD || ROLE !== 'admin' || PUBLISHING) return;
     const n = DB.pendingCount(conn()); if (!n) return;
@@ -329,53 +346,17 @@
   }
   $('btnRetryPub').onclick = publish;
   $('btnSync').onclick = loadFromCloud;
-  $('btnOut').onclick = async () => { await Cloud.signOut(); location.reload(); };
-  function motivoLogin(e) {
-    const m = String((e && e.message) || '').toLowerCase();
-    if (m.includes('invalid login credentials')) return 'Email ou palavra-passe incorretos. Confirme que não há espaços e que a conta foi criada no Supabase com “Create new user” e “Auto Confirm User” marcado (contas só “convidadas” não têm palavra-passe).';
-    if (m.includes('email not confirmed')) return 'A conta ainda não está confirmada. No Supabase, em Authentication → Users, apague este utilizador e crie-o de novo com “Auto Confirm User” marcado.';
-    if (m.includes('invalid api key') || m.includes('apikey')) return 'A chave do Supabase no ficheiro js/config.js não está correta (use a chave “anon / public” do mesmo projeto).';
-    if (m.includes('failed to fetch') || m.includes('network') || m.includes('load failed')) return 'Não consegui ligar ao Supabase. Verifique a internet e o endereço (URL) em js/config.js. O projeto também pode estar em pausa.';
-    if (m.includes('rate limit') || m.includes('too many')) return 'Demasiadas tentativas seguidas. Espere alguns minutos e tente de novo.';
-    return 'Não foi possível entrar: ' + ((e && e.message) || 'erro desconhecido');
-  }
-  function motivoReset(e) {
-    const m = String((e && e.message) || '').toLowerCase();
-    if (m.includes('not authorized') || m.includes('not_authorized')) return 'O serviço de email gratuito do Supabase só envia para membros da organização. Peça ao administrador para repor a sua palavra-passe.';
-    if (m.includes('rate limit') || m.includes('too many') || m.includes('seconds')) return 'Foi atingido o limite de emails do Supabase. Tente daqui a uma hora ou peça ao administrador para repor a sua palavra-passe.';
-    return 'Não foi possível enviar o email: ' + ((e && e.message) || 'erro desconhecido') + '. Peça ao administrador para repor a sua palavra-passe.';
-  }
-  $('lgGo').onclick = async () => {
-    const email = $('lgEmail').value.trim(), pass = $('lgPass').value; if (!email || !pass) { showMsg('Escreva o email e a palavra-passe.'); return; }
-    showMsg('A entrar…');
-    try { await Cloud.signIn(email, pass); } catch (e) { showMsg(motivoLogin(e)); return; }
-    $('lgPass').value = ''; await enterApp();
-  };
-  $('lgPass').addEventListener('keydown', e => { if (e.key === 'Enter') $('lgGo').onclick(); });
-  $('lgForgot').onclick = async e => {
-    if (e && e.preventDefault) e.preventDefault();
-    const email = $('lgEmail').value.trim(); if (!email) { showMsg('Escreva primeiro o seu email e clique outra vez.'); return; }
-    showMsg('A enviar o pedido…');
-    try { await Cloud.resetPassword(email); }
-    catch (err) { showMsg(motivoReset(err)); return; }
-    showMsg('Pedido enviado. Se este email fizer parte da equipa, deve receber uma mensagem em poucos minutos (veja também o spam). Se não chegar, peça ao administrador para repor a palavra-passe.');
-  };
-  $('pwGo').onclick = async () => {
-    const p = $('pwNew').value; if (p.length < 8) { showMsg('A palavra-passe tem de ter pelo menos 8 caracteres.'); return; }
-    if (p !== $('pwNew2').value) { showMsg('As duas palavras-passe não são iguais.'); return; }
-    try { await Cloud.setPassword(p); history.replaceState(null, '', location.pathname); await enterApp(); } catch (e) { showMsg('Não foi possível guardar: ' + e.message); }
-  };
+  $('btnOut').onclick = () => Gate.logout();
 
   /* ---------- arranque ---------- */
   (async () => {
     try {
-      const cfg = window.AGROPERIT_CONFIG || {};
-      if (cfg.supabaseUrl && cfg.supabaseKey) {
-        if (!Cloud.init(cfg)) throw new Error('Não consegui carregar o serviço de login (precisa de internet).');
-        CLOUD = true; ROLE = null; await Store.initMemory(); applyRole();
-        const s = await Cloud.session();
-        if (s && CLOUD_LINK) { showLogin('pw'); showMsg('Bem-vindo! Defina a sua palavra-passe para continuar.'); }
-        else if (s) await enterApp(); else showLogin('login');
+      const g = await Gate.start();            // em modo nuvem só continua depois do login
+      CLOUD = g.cloud; ROLE = g.role;
+      if (CLOUD) {
+        await Store.initMemory(); applyRole();
+        $('nuvemTxt').textContent = (g.email || '') + ' · ' + (ROLE === 'admin' ? 'administrador (pode carregar dados)' : 'consulta');
+        await loadFromCloud();
       } else { await Store.init(); applyRole(); reload(); }
     } catch (e) { $('fatal').hidden = false; $('fatal').textContent = e.message; }
   })();

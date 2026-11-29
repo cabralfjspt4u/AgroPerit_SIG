@@ -26,7 +26,7 @@ AGROPERIT – Peritagens & Avaliações · LEADERGREF LDA
 
 Nota: na conta gratuita do GitHub o site só fica publicado a partir de um repositório **público**.
 
-## Base de dados (página "Base de dados")
+## Parcelário (base de dados)
 
 Guarda **todos** os dados do Excel (tomador, apólice/adesão, parcelas, culturas, ha, produtividade, preço, franquias, PMI…) e os dados do iSIP/IFAP (polígono, classe, área…), cada coisa **uma só vez**.
 
@@ -65,6 +65,20 @@ Nota técnica: a base usa SQLite no navegador (sql.js, carregado de cdn.jsdelivr
 - **Datas ou NIF de tomador que variam dentro da mesma adesão**: fica o valor da primeira linha, com aviso.
 - **PMI**: guardado sempre em percentagem (20, 0,2 e 0,201 passam a 20; 0,05 passa a 5).
 - **Idade**: guardada como texto (ex.: "15 até 25", "= 3 ANOS").
+
+## Páginas
+
+- **Mapa rápido**: mapa de um Excel, sem guardar nada.
+- **Parcelário**: base de dados, consultas, polígonos do IFAP, KML e gestão (arquivo-morto, apagar).
+- **Sinistros**: causas, percentagens apuradas, cadeia de remanescentes e direito a indemnização.
+
+## Culturas harmonizadas
+
+"SVC: …" é **Vinha**; "Olival … (100 a 200 / 200 a 500 árvores)" é **Olival**; "Maçã" e "Maçã - taxas variáveis" são **Maçãs**; Mirtilos, Peras e Cerejas idem. A descrição original fica guardada e aparece ao passar o rato por cima. Para acrescentar um grupo, edite `js/culturas.js`.
+
+## Referência
+
+Cada importação tem uma referência (por defeito, o ano de início). Permite ter vários anos lado a lado e arquivar um ano inteiro.
 
 ## Gerir dados (administrador)
 

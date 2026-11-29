@@ -26,6 +26,15 @@
     if (r.gj && r.gj.features && r.gj.features.length) return { parcela: r.gj };
     return r.err ? { err: r.err } : { nao: true };
   }
-  const API = { lookup, url, get };
+  /* todas as subparcelas de uma parcela num só pedido (mais rápido que uma a uma) */
+  async function lookupParcel(P) {
+    const r = await get(url('NPARCELA=' + P)); if (r.err) return { err: r.err };
+    return { features: (r.gj && r.gj.features) || [] };
+  }
+  async function lookupParcelLayer(P) {
+    const r = await get(url('NPARCELA=' + P, PARC_LAYER)); if (r.err) return { err: r.err };
+    return (r.gj.features && r.gj.features.length) ? { parcela: r.gj } : { nao: true };
+  }
+  const API = { lookup, lookupParcel, lookupParcelLayer, url, get };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.IFAP = API;
 })(typeof window !== 'undefined' ? window : globalThis);
