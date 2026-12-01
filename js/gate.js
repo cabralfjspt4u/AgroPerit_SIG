@@ -86,7 +86,16 @@
       (async () => {
         try {
           const cfg = root.AGROPERIT_CONFIG || {};
-          if (!(cfg.supabaseUrl && cfg.supabaseKey)) { res({ cloud: false, role: 'admin', email: '' }); return; }
+          if (!(cfg.supabaseUrl && cfg.supabaseKey)) {
+            try {   // num site publicado, avisar que o login NÃO está ativo
+              const l = root.location;
+              if (l && /^https?:$/.test(l.protocol || '') && !/^(localhost|127\.)/.test(l.hostname || '')) {
+                document.body.insertAdjacentHTML('afterbegin', '<div id="semLogin" class="semlogin">⚠ O login está desativado neste endereço: o ficheiro js/config.js não existe, está vazio ou não carregou. Qualquer pessoa com o link consegue abrir esta página. <a id="semLoginX">fechar</a></div>');
+                $('semLoginX').onclick = () => { $('semLogin').hidden = true; };
+              }
+            } catch (e) {}
+            res({ cloud: false, role: 'admin', email: '' }); return;
+          }
           document.body.insertAdjacentHTML('afterbegin', MARKUP);
           if (!Cloud.init(cfg)) throw new Error('Não consegui carregar o serviço de login (precisa de internet).');
           ligar();

@@ -70,7 +70,7 @@ body.base #map{height:100%;min-height:0}
 .tabs{position:sticky;top:0;z-index:5;background:var(--panel);display:flex;gap:6px;align-items:center;padding:8px 10px;border-bottom:1px solid var(--line)}
 .tabs button{font:inherit;font-weight:600;padding:5px 12px;border:1px solid var(--line);background:transparent;color:var(--text);border-radius:6px;cursor:pointer}
 .tabs button.on{background:var(--btn);color:var(--btn-text);border-color:var(--btn)}
-#tot{margin-left:auto;font-size:12.5px;color:var(--muted);text-align:right}
+
 table.t{border-collapse:collapse;width:100%;font-size:12.5px}
 table.t th{position:sticky;top:46px;background:var(--panel);text-align:left;padding:5px 8px;border-bottom:2px solid var(--line);cursor:pointer;white-space:nowrap;color:var(--green)}
 table.t td{padding:4px 8px;border-bottom:1px solid var(--line);vertical-align:top}
@@ -110,3 +110,28 @@ table.t th.sinh select,table.t th.sinh input{font:inherit;font-size:11.5px;width
 .sim{color:var(--ok);font-weight:700}.nao{color:var(--muted)}.inc{color:var(--run);font-weight:600}
 tr.tot td{font-weight:700;border-top:2px solid var(--line)}
 #listaCausas{margin-bottom:6px}
+
+/* ---------- vista mapa/tabela (50/50 por defeito), cabeçalho e totais em destaque ---------- */
+body.base #main.v-meio{grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+body.base #main.v-mapa{grid-template-rows:minmax(0,1fr) 150px}
+body.base #main.v-tab{grid-template-rows:0 minmax(0,1fr)}
+body.base #main.v-tab #map{visibility:hidden}
+.vsplit{margin-left:auto;display:flex;gap:4px}
+.tabs .vsplit button{padding:4px 9px;font-size:12px}
+#ctx{display:flex;flex-wrap:wrap;gap:6px 28px;padding:10px 12px 0}
+#ctx:empty{display:none}
+#ctx .ctxi small{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+#ctx .ctxi b{font-size:17px;color:var(--navy)}
+[data-theme="dark"] #ctx .ctxi b{color:var(--text)}
+.kpis{display:flex;flex-wrap:wrap;gap:10px;padding:10px 12px}
+.kpis:empty{display:none}
+.kpi{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px 14px;min-width:120px}
+.kpi span{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
+.kpi b{font-size:19px;font-weight:800}
+.kpi small{font-size:12px;font-weight:400;color:var(--muted)}
+.kpi.big{border-color:var(--green);background:rgba(95,146,104,.13)}
+.kpi.big b{font-size:28px;color:var(--navy)}
+[data-theme="dark"] .kpi.big b{color:var(--text)}
+.kpi.alerta{border-color:var(--err)}
+.semlogin{position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#fff3cd;color:#5c4400;padding:8px 12px;font-size:13px;text-align:center;border-top:1px solid #e6c85a}
+.semlogin a{margin-left:10px;color:inherit;text-decoration:underline;cursor:pointer}

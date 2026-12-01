@@ -31,6 +31,7 @@
     fillOpts('fRef', uniq('referencia').map(v => [v, v]), '(todas as referências)');
     fillOpts('fCult', uniq('cultura_grupo').map(v => [v, v]), '(todas as culturas)');
     fillOpts('fCausa', parCs, '(todas as causas)'); fillOpts('novaCausa', parCs, '(causa por definir)');
+    fillOpts('bulkNum', conn().all('SELECT DISTINCT num FROM sinistro ORDER BY num').map(x => [String(x.num), 'n.º ' + x.num]), '(n.º)'); fillOpts('bulkCausa', parCs, '(causa)');
     fillOpts('causaRisco', DB.riscosLista(conn()).map(r => [r.chave, r.nome]), '(sem PMI associado)');
     $('listaCausas').textContent = cs.map(c => c.nome).join(' · ');
     const tms = new Map(); ALL.forEach(r => tms.set(r.nif, r.tomador));
@@ -55,10 +56,25 @@
   /* ---------- apresentação ---------- */
   const estadoHtml = r => r.estado === 'sim' ? '<span class="sim">Sim</span>' : r.estado === 'nao' ? '<span class="nao">Não</span>'
     : r.estado === 'incompleto' ? '<span class="inc" title="Falta a causa do sinistro ou o PMI dessa causa na tabela da subparcela">Por definir</span>' : '<span class="nao">—</span>';
-  const cadeiaTxt = r => r.passos.length ? 'Segurado: ' + nf(r.seg_kg, 2) + ' kg\n' + r.passos.map(p => 'Sinistro ' + p.num + (p.causa ? ' (' + p.causa + ')' : '') + ': ' + nf(p.pct, 2) + '% de ' + nf(p.antes_kg, 2) + ' kg = perde ' + nf(p.perda_kg, 2) + ' kg → ficam ' + nf(p.rem_kg, 2) + ' kg (acumulado ' + nf(p.cum_pct, 2) + '%' + (p.pmi != null ? ', PMI ' + nf(p.pmi, 1) + '%' : ', PMI por definir') + ')').join('\n') : '';
+  const cadeiaTxt = r => r.passos.length ? 'Segurado: ' + nf(r.seg_kg, 2) + ' kg\n' + r.passos.map(p => 'Sinistro ' + p.num + (p.causa ? ' (' + p.causa + ')' : '') + ': ' + nf(p.pct, 2) + '% de ' + nf(p.antes_kg, 2) + ' kg = perde ' + nf(p.perda_kg, 2) + ' kg → ficam ' + nf(p.rem_kg, 2) + ' kg (acumulado ' + nf(p.cum_pct, 2) + '%' + (p.pmi != null ? ', PMI ' + nf(p.pmi, 1) + '%' + (p.pmi_origem === 'geral' ? ' (igual em todas as causas)' : '') : ', PMI por definir') + ')').join('\n') : '';
+  /* cabeçalho com o tomador escolhido (fica em cima, em vez de repetido em cada linha) */
+  function renderCtx() {
+    const chips = [];
+    if (nifSel) { const l = ALL.filter(r => String(r.nif) === nifSel);
+      if (l.length) { chips.push(['Tomador', l[0].tomador + ' · NIF ' + l[0].nif]);
+        const ap = [...new Set(l.map(r => r.apolice + ' / ' + r.adesao_n))], rf = [...new Set(l.map(r => r.referencia).filter(Boolean))];
+        chips.push([ap.length > 1 ? 'Apólices / adesões' : 'Apólice / adesão', ap.slice(0, 3).join(' · ') + (ap.length > 3 ? ' …' : '')]); if (rf.length) chips.push([rf.length > 1 ? 'Referências' : 'Referência', rf.join(', ')]); } }
+    $('ctx').innerHTML = chips.map(([k, v]) => '<div class="ctxi"><small>' + esc(k) + '</small><b>' + esc(v) + '</b></div>').join('');
+  }
   function render() {
     const comP = ROWS.filter(r => r.passos.length), sk = comP.reduce((a, r) => a + r.seg_kg, 0), pk = comP.reduce((a, r) => a + r.perda_kg, 0);
-    $('tot').textContent = comP.length + ' subparcela(s) com prejuízo · ' + nf(pk, 1) + ' kg perdidos de ' + nf(sk, 1) + ' kg segurados' + (sk ? ' (' + nf(pk / sk * 100, 2) + '%)' : '');
+    renderCtx();
+    const dir = comP.filter(r => r.estado === 'sim').length, inc = comP.filter(r => r.estado === 'incompleto').length;
+    $('tot').innerHTML = '<div class="kpi"><span>Subparcelas com prejuízo</span><b>' + comP.length + '</b></div>' +
+      '<div class="kpi"><span>Kg segurados</span><b>' + nf(sk, 1) + ' <small>kg</small></b></div>' +
+      '<div class="kpi big"><span>Kg perdidos</span><b>' + nf(pk, 1) + ' <small>kg</small></b></div>' +
+      '<div class="kpi big"><span>Prejuízo global</span><b>' + (sk ? nf(pk / sk * 100, 2) : '0') + ' <small>%</small></b></div>' +
+      '<div class="kpi"><span>Com direito</span><b>' + dir + '</b></div>' + (inc ? '<div class="kpi alerta" title="Falta a causa do sinistro ou o PMI dessa causa"><span>Por definir</span><b>' + inc + '</b></div>' : '');
     if (!ALL.length) { $('tbl').innerHTML = '<div class="note">Ainda não há dados. Importe primeiro o Parcelário.</div>'; return; }
     if (tab === 'res') {
       const res = DB.resumoSinistros(ROWS).sort((a, b) => String(a.tomador).localeCompare(String(b.tomador), 'pt'));
@@ -124,6 +140,16 @@
     if (!ref) { if (refs.length === 1) ref = refs[0]; else { $('msgS').textContent = 'Este tomador tem mais do que uma referência: escolha a referência no filtro.'; return; } }
     DB.novoSinistro(conn(), nifSel, ref, $('novaCausa').value ? Number($('novaCausa').value) : null, $('novaData').value || null);
     setTab('det'); await depois('Sinistro criado. Escreva agora as percentagens na tabela.');
+  };
+  $('btnBulk').onclick = async () => {
+    if (!canWrite()) return;
+    const num = $('bulkNum').value, causa = $('bulkCausa').value, rf = $('fRef').value;
+    if (!num || !causa) { $('msgS').textContent = 'Escolha o número do sinistro e a causa.'; return; }
+    const n = conn().all('SELECT COUNT(*) AS n FROM sinistro WHERE num=?' + (rf ? ' AND referencia=?' : ''), [Number(num)].concat(rf ? [rf] : []))[0].n;
+    if (!n) { $('msgS').textContent = 'Não há sinistros com esse número.'; return; }
+    const nome = DB.causas(conn()).find(c => String(c.id) === causa).nome;
+    if (!confirm('Definir “' + nome + '” como causa de ' + n + ' sinistro(s) n.º ' + num + (rf ? ' (referência ' + rf + ')' : ' (todos os tomadores)') + '? Substitui a causa que já lá estiver.')) return;
+    DB.setCausaPorNumero(conn(), Number(num), Number(causa), rf); await depois(n + ' sinistro(s) atualizado(s).');
   };
   $('btnCausa').onclick = async () => {
     if (!canWrite()) return;

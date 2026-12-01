@@ -72,9 +72,21 @@ Nota técnica: a base usa SQLite no navegador (sql.js, carregado de cdn.jsdelivr
 - **Parcelário**: base de dados, consultas, polígonos do IFAP, KML e gestão (arquivo-morto, apagar).
 - **Sinistros**: causas, percentagens apuradas, cadeia de remanescentes e direito a indemnização.
 
+## Ecrã do Parcelário
+
+- Mapa e tabela 50/50 por defeito, com os botões **⤢ Mapa**, **◫ 50/50** e **⤢ Tabela** para dar mais espaço a um deles.
+- Quando só há um tomador (ou uma apólice, ou uma referência) nas linhas mostradas, esses dados ficam num **cabeçalho por cima da tabela** e saem das colunas (nomes longos sem truncar).
+- Totais em destaque: **área segura** e **capital seguro** em cartões grandes (e subparcelas e produção segura).
+
 ## Culturas harmonizadas
 
 "SVC: …" é **Vinha**; "Olival … (100 a 200 / 200 a 500 árvores)" é **Olival**; "Maçã" e "Maçã - taxas variáveis" são **Maçãs**; Mirtilos, Peras e Cerejas idem. A descrição original fica guardada e aparece ao passar o rato por cima. Para acrescentar um grupo, edite `js/culturas.js`.
+
+## Sinistros (regras)
+
+- PMI: o da causa do sinistro (tabela de cada subparcela). Se a causa ainda não estiver definida, usa-se o PMI da subparcela quando é igual em todas as causas; se for diferente, fica "Por definir".
+- Dá para atribuir uma causa a todos os sinistros n.º 1 (ou 2, 3…) de uma vez.
+- As linhas "Total" do Excel são saltadas.
 
 ## Referência
 

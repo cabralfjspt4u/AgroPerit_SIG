@@ -22,6 +22,14 @@
   const group = L.featureGroup().addTo(map), ptGroup = L.featureGroup().addTo(map);
   $('showPts').onchange = e => { e.target.checked ? map.addLayer(ptGroup) : map.removeLayer(ptGroup); };
 
+  /* vista: mapa e tabela 50/50 por defeito; pode-se dar mais espaço a um deles */
+  function setVista(v) {
+    $('main').className = 'v-' + v; ['Mapa', 'Meio', 'Tab'].forEach(k => { $('v' + k).className = ('v' + k) === ({ mapa: 'vMapa', meio: 'vMeio', tab: 'vTab' })[v] ? 'on' : ''; });
+    try { localStorage.setItem('agroperit-vista', v); } catch (e) {}
+  }
+  $('vMapa').onclick = () => setVista('mapa'); $('vMeio').onclick = () => setVista('meio'); $('vTab').onclick = () => setVista('tab');
+  { let v = 'meio'; try { v = localStorage.getItem('agroperit-vista') || 'meio'; } catch (e) {} setVista(['mapa', 'meio', 'tab'].includes(v) ? v : 'meio'); }
+
   let ALL = [], FIL = [], tab = 'sub', sortKey = 'tomador', sortDir = 1;
   const drawn = new Map();            // subparcela_id -> {layer, marker}
   const conn = () => Store.conn;
@@ -52,12 +60,30 @@
       + (i.raw ? ' · base: ' + nf(i.raw / 1024, 1) + ' KB (compactada: ' + nf(i.gz / 1024, 1) + ' KB)' : '') : 'A base está vazia. Comece por importar um Excel.';
     applyFilters(); renderArquivo();
   }
+  function renderKpis(tot) {
+    $('tot').innerHTML = '<div class="kpi"><span>Subparcelas</span><b>' + FIL.length + ' <small>de ' + ALL.length + '</small></b></div>' +
+      '<div class="kpi big" title="' + nf(tot.ha, 4) + ' ha"><span>Área segura</span><b>' + nf(tot.ha, 2) + ' <small>ha</small></b></div>' +
+      '<div class="kpi big" title="' + nf(tot.capital, 2) + ' €"><span>Capital seguro</span><b>' + nf(tot.capital, 2) + ' <small>€</small></b></div>' +
+      '<div class="kpi" title="Produção segura = ha × produtividade"><span>Produção segura</span><b>' + nf(tot.prod_kg, 0) + ' <small>kg</small></b></div>';
+  }
+  /* cabeçalho: o que é igual em todas as linhas mostradas (tomador, apólice, referência) sai da tabela e fica aqui, em cima */
+  let HIDE = new Set();
+  function renderCtx() {
+    HIDE = new Set(); const chips = [];
+    if (FIL.length) {
+      const nifs = new Set(FIL.map(r => r.nif)), aps = new Set(FIL.map(r => r.apolice + ' / ' + r.adesao_n)), refs = new Set(FIL.map(r => r.referencia));
+      if (nifs.size === 1) { HIDE.add('tomador'); chips.push(['Tomador', FIL[0].tomador + ' · NIF ' + FIL[0].nif]); }
+      if (aps.size === 1) { HIDE.add('apolice'); chips.push(['Apólice / adesão', [...aps][0]]); }
+      if (refs.size === 1 && FIL[0].referencia) { HIDE.add('referencia'); chips.push(['Referência', FIL[0].referencia]); }
+    }
+    $('ctx').innerHTML = chips.map(([k, v]) => '<div class="ctxi"><small>' + esc(k) + '</small><b>' + esc(v) + '</b></div>').join('');
+  }
   function applyFilters() {
     const tv = $('fTom').value, tn = tv.match(/\(([^()]+)\)\s*$/), q = tn ? '' : DB.norm(tv), nifSel = tn ? tn[1] : '';
     const c = $('fCult').value, co = $('fConc').value, ap = $('fApol').value, rf = $('fRef').value;
     FIL = ALL.filter(r => (!nifSel || String(r.nif) === nifSel) && (!q || DB.norm(r.tomador).includes(q) || String(r.nif).includes(q)) && (!c || r.cultura_grupo === c) && (!co || r.concelho === co) && (!ap || r.apolice === ap) && (!rf || r.referencia === rf));
     const tot = DB.totals(FIL);
-    $('tot').innerHTML = FIL.length + ' de ' + ALL.length + ' subparcelas · ' + nf(tot.ha, 4) + ' ha · capital ' + nf(tot.capital, 2) + ' €';
+    renderKpis(tot);
     const subs = new Set(FIL.map(r => r.subparcela_id)), sem = new Set(FIL.filter(r => !r.ifap_estado).map(r => r.subparcela_id)), com = new Set(FIL.filter(r => r.ifap_estado === 'subparcela' || r.ifap_estado === 'parcela_inteira').map(r => r.subparcela_id));
     $('ifapInfo').textContent = FIL.length ? com.size + ' de ' + subs.size + ' subparcelas filtradas já têm polígono · ' + sem.size + ' por obter.' : '';
     render();
@@ -70,6 +96,7 @@
   function setTab(t) { tab = t; $('tabSub').className = t === 'sub' ? 'on' : ''; $('tabCult').className = t === 'cult' ? 'on' : ''; $('tabTom').className = t === 'tom' ? 'on' : ''; render(); }
   $('tabSub').onclick = () => setTab('sub'); $('tabCult').onclick = () => setTab('cult'); $('tabTom').onclick = () => setTab('tom');
   function render() {
+    renderCtx();
     if (!FIL.length) { $('tbl').innerHTML = '<div class="note">' + (ALL.length ? 'Nenhuma subparcela com estes filtros.' : 'Sem dados. Importe um Excel para começar.') + '</div>'; return; }
     if (tab === 'cult') {
       const ag = DB.aggregate(FIL, r => r.cultura_grupo).sort((a, b) => b.capital - a.capital);
@@ -83,9 +110,9 @@
         '</table><div class="note">Clique num tomador para ver as respetivas subparcelas.</div>';
     } else {
       const rows = FIL.slice().sort((a, b) => { const x = a[sortKey], y = b[sortKey]; return (typeof x === 'number' && typeof y === 'number' ? x - y : String(x == null ? '' : x).localeCompare(String(y == null ? '' : y), 'pt')) * sortDir; });
-      const MAX = 500;
-      $('tbl').innerHTML = '<table class="t"><tr>' + COLS.map(c => '<th data-sort="' + c.k + '" class="' + (c.n ? 'n' : '') + '">' + c.t + (sortKey === c.k ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>').join('') + (canWrite() ? '<th></th>' : '') + '</tr>' +
-        rows.slice(0, MAX).map(r => '<tr data-id="' + r.id + '">' + COLS.map(c => '<td class="' + (c.n ? 'n' : '') + '"' + (c.tip ? ' title="' + esc(c.tip(r)) + '"' : '') + '>' + esc(c.f ? c.f(r) : r[c.k]) + '</td>').join('') + (canWrite() ? '<td class="act"><button class="mini" type="button" data-act="arq" data-id="' + r.id + '">ocultar</button><button class="mini danger" type="button" data-act="del" data-id="' + r.id + '">apagar</button></td>' : '') + '</tr>').join('') +
+      const MAX = 500, cols = COLS.filter(c => !HIDE.has(c.k));
+      $('tbl').innerHTML = '<table class="t"><tr>' + cols.map(c => '<th data-sort="' + c.k + '" class="' + (c.n ? 'n' : '') + '">' + c.t + (sortKey === c.k ? (sortDir > 0 ? ' ▲' : ' ▼') : '') + '</th>').join('') + (canWrite() ? '<th></th>' : '') + '</tr>' +
+        rows.slice(0, MAX).map(r => '<tr data-id="' + r.id + '">' + cols.map(c => '<td class="' + (c.n ? 'n' : '') + '"' + (c.tip ? ' title="' + esc(c.tip(r)) + '"' : '') + '>' + esc(c.f ? c.f(r) : r[c.k]) + '</td>').join('') + (canWrite() ? '<td class="act"><button class="mini" type="button" data-act="arq" data-id="' + r.id + '">ocultar</button><button class="mini danger" type="button" data-act="del" data-id="' + r.id + '">apagar</button></td>' : '') + '</tr>').join('') +
         '</table>' + (rows.length > MAX ? '<div class="note">A mostrar ' + MAX + ' de ' + rows.length + ' linhas. Use os filtros para ver as restantes (o CSV leva todas).</div>' : '');
     }
   }
@@ -125,7 +152,7 @@
         const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true });
         const rep = DB.importRows(conn(), pickSheet(wb), f.name, { preencherAcima: $('chkFill').checked, referencia: $('impRef').value });
         const ign = rep.linhasIgnoradas.length ? IGN.push({ nome: f.name, lista: rep.linhasIgnoradas }) - 1 : -1;
-        html = '<div class="rep"><b>' + esc(f.name) + '</b>' + rep.linhas + ' linhas lidas' + (rep.referencia ? ' (referência ' + esc(rep.referencia) + ')' : '') + ': <b style="display:inline">' + rep.novos + ' novas</b>, ' + rep.atualizados + ' atualizadas, ' + rep.iguais + ' já existiam' + (rep.ignoradas ? ', <b style="display:inline;color:var(--err)">' + rep.ignoradas + ' ignoradas</b>' : '') + (rep.vazias ? ', ' + rep.vazias + ' linhas vazias saltadas' : '') + '.' +
+        html = '<div class="rep"><b>' + esc(f.name) + '</b>' + rep.linhas + ' linhas lidas' + (rep.referencia ? ' (referência ' + esc(rep.referencia) + ')' : '') + (rep.totais ? ' · ' + rep.totais + ' linha de totais saltada' : '') + ': <b style="display:inline">' + rep.novos + ' novas</b>, ' + rep.atualizados + ' atualizadas, ' + rep.iguais + ' já existiam' + (rep.ignoradas ? ', <b style="display:inline;color:var(--err)">' + rep.ignoradas + ' ignoradas</b>' : '') + (rep.vazias ? ', ' + rep.vazias + ' linhas vazias saltadas' : '') + '.' +
           (rep.grupos.length ? '<div>' + esc(rep.grupos.join(' ')) + '</div>' : '') +
           (rep.semAdesao ? '<div>' + rep.semAdesao + ' linhas importadas sem nº de adesão (apólices individuais): ficam como “sem nº” + NIF.</div>' : '') +
           (rep.incompletas.length ? '<details><summary>' + rep.incompletas.length + ' linhas importadas com campos em falta</summary>' + rep.incompletas.slice(0, 30).map(m => '<div>' + esc(m) + '</div>').join('') + '</details>' : '') +

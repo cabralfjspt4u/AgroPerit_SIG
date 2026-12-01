@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Montserrat:wght@300;400;600;800&display=swap">
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=20261130">
 </head>
 <body class="base sin">
 <div id="app">
@@ -42,7 +42,9 @@
     <div id="secAdmin">
     <h2>Novo sinistro <span class="muted">(administrador)</span></h2>
     <p class="muted">Escolha primeiro um tomador (e a referência, se tiver mais do que uma). Depois escreva as percentagens na tabela.</p>
-    <label class="muted" for="novaCausa">Causa</label><select id="novaCausa"></select>
+    <label class="muted" for="bulkNum">Atribuir uma causa a todos os sinistros n.º…</label>
+    <div class="actions"><select id="bulkNum"></select><select id="bulkCausa"></select><button id="btnBulk" class="btn ghost" type="button">Aplicar a todos</button></div>
+    <label class="muted" for="novaCausa">Causa do novo sinistro</label><select id="novaCausa"></select>
     <label class="muted" for="novaData">Data (opcional)</label><input id="novaData" type="date">
     <button id="btnNovoSin" class="btn" type="button">Criar sinistro para este tomador</button>
 
@@ -70,8 +72,9 @@
       <div class="tabs">
         <button id="tabRes" type="button" class="on">Resumo por tomador</button>
         <button id="tabDet" type="button">Detalhe por subparcela</button>
-        <span id="tot"></span>
       </div>
+      <div id="ctx"></div>
+      <div id="tot" class="kpis"></div>
       <div id="tbl"></div>
     </section>
   </main>
@@ -79,12 +82,12 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sql.js@1.8.0/dist/sql-wasm.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="js/config.js"></script>
-<script src="js/culturas.js"></script>
-<script src="js/db.js"></script>
-<script src="js/store.js"></script>
-<script src="js/cloud.js"></script>
-<script src="js/gate.js"></script>
-<script src="js/sinistros.js"></script>
+<script src="js/config.js?v=20261130"></script>
+<script src="js/culturas.js?v=20261130"></script>
+<script src="js/db.js?v=20261130"></script>
+<script src="js/store.js?v=20261130"></script>
+<script src="js/cloud.js?v=20261130"></script>
+<script src="js/gate.js?v=20261130"></script>
+<script src="js/sinistros.js?v=20261130"></script>
 </body>
 </html>

@@ -155,7 +155,7 @@ WHERE i.oculto_em IS NOT NULL;`;
 
   function importRows(conn, rows, fileName, opts) {
     opts = opts || {};
-    const rep = { ficheiro: fileName || '', linhas: 0, novos: 0, atualizados: 0, iguais: 0, ignoradas: 0, vazias: 0, arquivadas: 0, semAdesao: 0,
+    const rep = { ficheiro: fileName || '', linhas: 0, novos: 0, atualizados: 0, iguais: 0, ignoradas: 0, vazias: 0, totais: 0, arquivadas: 0, semAdesao: 0,
       avisos: [], mudancas: [], linhasIgnoradas: [], completadas: [], incompletas: [], grupos: [] };
     const last = { apolice: null, adesao: null, nome: null, nif: null };
     if (!rows || !rows.length) { rep.avisos.push('O ficheiro não tem linhas de dados.'); return rep; }
@@ -273,6 +273,7 @@ WHERE i.oculto_em IS NOT NULL;`;
           if (!pOk) falta1.push('parcela' + (P ? ' ("' + P + '")' : ''));
           if (!sOk) falta1.push('subparcela' + (subTxt ? ' ("' + subTxt + '")' : ''));
           if (!P && !subTxt && !apolice && !adesaoN && !nif && !nome) { rep.vazias++; return; }
+          if (/^(TOTAL|TOTAIS|SUBTOTAL)/.test(norm(apolice || '')) || norm(nome || '') === 'TOTAL') { rep.totais++; return; }   // linha de totais do Excel
           rep.ignoradas++;
           if (rep.avisos.length < 30) rep.avisos.push('Linha ' + linha + ' ignorada: falta ' + falta1.join(', ') + '.');
           if (rep.linhasIgnoradas.length < 500) {
@@ -446,6 +447,11 @@ DELETE FROM perfil WHERE id NOT IN (SELECT perfil_id FROM item WHERE perfil_id I
     if (p > 100) throw new Error('A percentagem não pode passar de 100.');
     conn.run('INSERT OR REPLACE INTO avaliacao(sinistro_id,item_id,pct) VALUES(?,?,?)', [sinistroId, itemId, p]);
   }
+  function setCausaPorNumero(conn, num, causaId, referencia) {
+    const w = 'num=?' + (referencia ? ' AND referencia=?' : ''), a = [Number(num)].concat(referencia ? [referencia] : []);
+    const n = conn.all('SELECT COUNT(*) AS n FROM sinistro WHERE ' + w, a)[0].n;
+    conn.run('UPDATE sinistro SET causa_id=? WHERE ' + w, [causaId || null].concat(a)); return n;
+  }
   function deleteSinistro(conn, id) { conn.run('DELETE FROM avaliacao WHERE sinistro_id=?', [id]); conn.run('DELETE FROM sinistro WHERE id=?', [id]); }
 
   /* Cadeia de prejuízos por subparcela: cada sinistro incide sobre o REMANESCENTE do anterior.
@@ -457,6 +463,10 @@ DELETE FROM perfil WHERE id NOT IN (SELECT perfil_id FROM item WHERE perfil_id I
     const cs = new Map(conn.all('SELECT * FROM causa').map(c => [c.id, c]));
     const sins = conn.all('SELECT * FROM sinistro'), sinById = new Map(sins.map(s => [s.id, s]));
     const pmi = new Map(); conn.all('SELECT pr.perfil_id AS p, r.chave AS k, pr.pmi AS pmi FROM perfil_risco pr JOIN risco r ON r.id = pr.risco_id').forEach(x => pmi.set(x.p + '|' + x.k, x.pmi));
+    // sem causa definida: usa o PMI do item se for o mesmo para todas as causas (caso comum); se diferir, fica "por definir"
+    const chavesCausa = new Set(conn.all('SELECT DISTINCT risco_chave AS k FROM causa WHERE risco_chave IS NOT NULL').map(x => x.k)), conj = new Map(), pmiGeral = new Map();
+    pmi.forEach((v, key) => { const i = key.indexOf('|'), p = key.slice(0, i), k = key.slice(i + 1); if (!chavesCausa.has(k) || v == null) return; if (!conj.has(p)) conj.set(p, new Set()); conj.get(p).add(v); });
+    conj.forEach((s, p) => pmiGeral.set(Number(p), s.size === 1 ? [...s][0] : null));
     const porItem = new Map();
     conn.all('SELECT sinistro_id, item_id, pct FROM avaliacao').forEach(a => { if (!idx.has(a.item_id) || !sinById.has(a.sinistro_id) || !(a.pct > 0)) return; if (!porItem.has(a.item_id)) porItem.set(a.item_id, []); porItem.get(a.item_id).push(a); });
     const ordem = (a, b) => { const sa = sinById.get(a.sinistro_id), sb = sinById.get(b.sinistro_id); return sa.referencia === sb.referencia ? sa.num - sb.num : (sa.referencia < sb.referencia ? -1 : 1); };
@@ -467,9 +477,9 @@ DELETE FROM perfil WHERE id NOT IN (SELECT perfil_id FROM item WHERE perfil_id I
       lista.forEach(a => {
         const s = sinById.get(a.sinistro_id), c = s.causa_id ? cs.get(s.causa_id) : null, antes = rem, perda = antes * a.pct / 100;
         rem = antes - perda; const cum = seg > 0 ? (seg - rem) / seg * 100 : 0;
-        const p = (c && c.risco_chave && it.perfil_id != null) ? pmi.get(it.perfil_id + '|' + c.risco_chave) : null, pm = p == null ? null : p;
+        const origem = c ? 'causa' : 'geral', p = (c && c.risco_chave && it.perfil_id != null) ? pmi.get(it.perfil_id + '|' + c.risco_chave) : (!c && it.perfil_id != null ? pmiGeral.get(it.perfil_id) : null), pm = p == null ? null : p;
         const ult = pm != null && cum > pm + 1e-9; if (ult) direito = true; else if (pm == null) incompleto = true;
-        passos.push({ sinistro_id: s.id, num: s.num, referencia: s.referencia, causa_id: s.causa_id, causa: c ? c.nome : null, data: s.data, pct: a.pct, antes_kg: antes, perda_kg: perda, rem_kg: rem, cum_pct: cum, pmi: pm, ultrapassa: pm == null ? null : ult });
+        passos.push({ sinistro_id: s.id, num: s.num, referencia: s.referencia, causa_id: s.causa_id, causa: c ? c.nome : null, data: s.data, pct: a.pct, antes_kg: antes, perda_kg: perda, rem_kg: rem, cum_pct: cum, pmi: pm, pmi_origem: pm == null ? null : origem, ultrapassa: pm == null ? null : ult });
       });
       const estado = !passos.length ? 'sem prejuizo' : direito ? 'sim' : incompleto ? 'incompleto' : 'nao';
       const ultimo = passos[passos.length - 1];
@@ -575,7 +585,7 @@ DELETE FROM perfil WHERE id NOT IN (SELECT perfil_id FROM item WHERE perfil_id I
   }
   function clearTouched(conn) { ['_alt', '_del'].forEach(t => { try { conn.exec('DELETE FROM ' + t); } catch (e) {} }); }
 
-  const API = { causas, riscosLista, addCausa, ensureSinistro, novoSinistro, setSinistro, setAvaliacao, deleteSinistro, calcSinistros, resumoSinistros, importSinistros, TRACK, enableTracking, pendingCount, clearTouched, SCHEMA, ensureSchema, migrate, clearAll, importRows, items, counts, aggregate, totals,
+  const API = { setCausaPorNumero, causas, riscosLista, addCausa, ensureSinistro, novoSinistro, setSinistro, setAvaliacao, deleteSinistro, calcSinistros, resumoSinistros, importSinistros, TRACK, enableTracking, pendingCount, clearTouched, SCHEMA, ensureSchema, migrate, clearAll, importRows, items, counts, aggregate, totals,
     archive, restore, deleteItems, cleanOrphans, archivedItems, fromLookup, saveIfap, geomOf, parseNum, pmiPct, isoDate, norm, canonRisk };
   if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.DB = API;
 })(typeof window !== 'undefined' ? window : globalThis);

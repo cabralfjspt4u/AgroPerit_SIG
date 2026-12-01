@@ -135,6 +135,16 @@ Esta atualização muda a tabela `item` (acrescenta a identificação completa d
 - Cada linha da tabela tem os botões **ocultar** e **apagar**. Os botões grandes atuam em todas as subparcelas que estão a ser mostradas (use os filtros primeiro).
 - Se importar outra vez linhas que estão no arquivo-morto, elas **continuam arquivadas**.
 
+## O acesso continua livre / não aparece o "Sair"
+
+Isto quer dizer que o login **não está ativo**: o ficheiro `js/config.js` do repositório está vazio, não existe, ou o navegador está a mostrar uma versão antiga.
+1. No GitHub, abra a pasta `js` e o ficheiro `config.js`. Têm de estar preenchidos o `supabaseUrl` (só `https://xxxxxxxx.supabase.co`) e o `supabaseKey` (chave "anon / public"). Se estiver vazio, cole outra vez os dados (Supabase → Project Settings → API) e faça **Commit changes**.
+2. Confirme no navegador: abra `https://O-SEU-SITE/js/config.js`. Deve mostrar o seu endereço do Supabase. Se mostrar vazio ou "404", é isso.
+3. Recarregue com **Ctrl+F5** (ou abra numa janela privada).
+4. Este ZIP **já não traz** o `config.js` (traz só `config.exemplo.js`), para as atualizações não apagarem os seus dados. Se for a primeira instalação, crie o `js/config.js` copiando o exemplo.
+5. Quando o login está desligado num site publicado, as páginas mostram uma **faixa amarela** em baixo a avisar. Se vir a faixa, o login não está ativo.
+6. Com o login ativo, todas as páginas pedem email e palavra-passe antes de abrir, e há **Sair** no menu (e "Terminar sessão" na barra da nuvem).
+
 ## Retirar ou acrescentar pessoas
 - **Retirar:** no **SQL Editor** execute `delete from public.equipa where email = 'pessoa@email.pt';` e apague a conta em **Authentication → Users**.
 - **Acrescentar:** repita os passos 3 e 5 da Parte 1.
