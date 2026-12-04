@@ -145,6 +145,14 @@ Isto quer dizer que o login **não está ativo**: o ficheiro `js/config.js` do r
 5. Quando o login está desligado num site publicado, as páginas mostram uma **faixa amarela** em baixo a avisar. Se vir a faixa, o login não está ativo.
 6. Com o login ativo, todas as páginas pedem email e palavra-passe antes de abrir, e há **Sair** no menu (e "Terminar sessão" na barra da nuvem).
 
+## Mapa rápido com Excel que tem latitude e longitude (ex.: Madeira)
+
+O Mapa rápido procura os polígonos no serviço público do IFAP. Esse serviço é do Continente e não devolve as parcelas da Madeira (números como 299…/298…), pelo que o mapa saía vazio. Agora:
+- Se o Excel tiver colunas **Latitude** e **Longitude**, as parcelas que o IFAP não encontra aparecem **pela posição** (uma bolinha), com um círculo tracejado com a mesma área (é só uma aproximação).
+- Pode marcar **"Usar só as coordenadas do Excel"** para nem consultar o IFAP (mais rápido).
+- O KML e o GeoJSON levam essas posições como pontos.
+- Quando o IFAP encontra a parcela, desenha-se o polígono verdadeiro.
+
 ## Retirar ou acrescentar pessoas
 - **Retirar:** no **SQL Editor** execute `delete from public.equipa where email = 'pessoa@email.pt';` e apague a conta em **Authentication → Users**.
 - **Acrescentar:** repita os passos 3 e 5 da Parte 1.

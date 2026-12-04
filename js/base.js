@@ -61,7 +61,8 @@
     applyFilters(); renderArquivo();
   }
   function renderKpis(tot) {
-    $('tot').innerHTML = '<div class="kpi"><span>Subparcelas</span><b>' + FIL.length + ' <small>de ' + ALL.length + '</small></b></div>' +
+    const refs = [...new Set(FIL.map(r => r.referencia).filter(Boolean))];
+    $('tot').innerHTML = (refs.length ? '<div class="kpi" title="' + esc(refs.join(', ')) + '"><span>Referência</span><b>' + (refs.length === 1 ? esc(refs[0]) : refs.length + ' referências') + '</b></div>' : '') + '<div class="kpi"><span>Subparcelas</span><b>' + FIL.length + ' <small>de ' + ALL.length + '</small></b></div>' +
       '<div class="kpi big" title="' + nf(tot.ha, 4) + ' ha"><span>Área segura</span><b>' + nf(tot.ha, 2) + ' <small>ha</small></b></div>' +
       '<div class="kpi big" title="' + nf(tot.capital, 2) + ' €"><span>Capital seguro</span><b>' + nf(tot.capital, 2) + ' <small>€</small></b></div>' +
       '<div class="kpi" title="Produção segura = ha × produtividade"><span>Produção segura</span><b>' + nf(tot.prod_kg, 0) + ' <small>kg</small></b></div>';
@@ -74,7 +75,7 @@
       const nifs = new Set(FIL.map(r => r.nif)), aps = new Set(FIL.map(r => r.apolice + ' / ' + r.adesao_n)), refs = new Set(FIL.map(r => r.referencia));
       if (nifs.size === 1) { HIDE.add('tomador'); chips.push(['Tomador', FIL[0].tomador + ' · NIF ' + FIL[0].nif]); }
       if (aps.size === 1) { HIDE.add('apolice'); chips.push(['Apólice / adesão', [...aps][0]]); }
-      if (refs.size === 1 && FIL[0].referencia) { HIDE.add('referencia'); chips.push(['Referência', FIL[0].referencia]); }
+      if (refs.size === 1 && FIL[0].referencia) HIDE.add('referencia');
     }
     $('ctx').innerHTML = chips.map(([k, v]) => '<div class="ctxi"><small>' + esc(k) + '</small><b>' + esc(v) + '</b></div>').join('');
   }
@@ -373,7 +374,7 @@
   }
   $('btnRetryPub').onclick = publish;
   $('btnSync').onclick = loadFromCloud;
-  $('btnOut').onclick = () => Gate.logout();
+ 
 
   /* ---------- arranque ---------- */
   (async () => {

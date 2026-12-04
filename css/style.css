@@ -58,8 +58,9 @@ table.at td:first-child{color:#55645a;width:42%}
 @media(max-width:760px){#app{display:flex;flex-direction:column;height:auto}#map{order:-1;height:60vh;flex:none}#main{order:-1;flex:none}#side{overflow:visible;border-right:0;border-top:1px solid var(--line)}}
 
 /* ---------- navegação e página da base de dados ---------- */
-.nav{display:flex;gap:6px;margin:10px 0 0;justify-content:center}
-.nav a{padding:5px 12px;border:1px solid var(--line);border-radius:999px;color:var(--muted);text-decoration:none;font-size:12.5px;font-weight:600}
+.nav{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0;justify-content:center}
+.nav a{padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--muted);text-decoration:none;font-size:12px;font-weight:600;white-space:nowrap}
+.nav a#navOut{border-color:var(--err);color:var(--err)}
 .nav a.on{background:var(--btn);color:var(--btn-text);border-color:var(--btn)}
 input[type=search]{font:inherit;width:100%;padding:7px;margin:2px 0 8px;background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:6px}
 .aviso{background:#fff3cd;color:#5c4400;border:1px solid #e6c85a;border-radius:7px;padding:8px 10px;margin:10px 0;font-size:13px}
@@ -127,10 +128,10 @@ body.base #main.v-tab #map{visibility:hidden}
 .kpis:empty{display:none}
 .kpi{background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:6px 14px;min-width:120px}
 .kpi span{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted)}
-.kpi b{font-size:19px;font-weight:800}
+.kpi b{font-size:17px;font-weight:800}
 .kpi small{font-size:12px;font-weight:400;color:var(--muted)}
 .kpi.big{border-color:var(--green);background:rgba(95,146,104,.13)}
-.kpi.big b{font-size:28px;color:var(--navy)}
+.kpi.big b{font-size:17px;color:var(--navy)}
 [data-theme="dark"] .kpi.big b{color:var(--text)}
 .kpi.alerta{border-color:var(--err)}
 .semlogin{position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#fff3cd;color:#5c4400;padding:8px 12px;font-size:13px;text-align:center;border-top:1px solid #e6c85a}

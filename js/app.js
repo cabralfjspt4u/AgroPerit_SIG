@@ -37,7 +37,15 @@
   });
   $('sheet').addEventListener('change', fillCols);
   const sheetRows = () => XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[$('sheet').value]], { defval: '', raw: true });
+  function colsCoord(heads) {
+    const lat = heads.find(h => /^LAT/.test(norm(h))), lon = heads.find(h => /^LON/.test(norm(h)));
+    const am2 = heads.find(h => /^AREAM2$/.test(norm(h))), aha = heads.find(h => /^AREAHA$/.test(norm(h)));
+    return { lat, lon, am2, aha };
+  }
+  function coordUI() { const rows = sheetRows(), h = rows.length ? Object.keys(rows[0]) : [], c = colsCoord(h); $('lblCoord').hidden = !(c.lat && c.lon); }
+  function num(v) { if (v == null || v === '') return null; const n = typeof v === 'number' ? v : Number(String(v).trim().replace(',', '.')); return isFinite(n) ? n : null; }
   function fillCols() {
+    coordUI();
     const rows = sheetRows(), heads = rows.length ? Object.keys(rows[0]) : [];
     const opt = heads.map(h => '<option value="' + esc(h) + '">' + esc(h) + '</option>').join('');
     $('cPar').innerHTML = opt;
@@ -55,13 +63,16 @@
   $('go').onclick = () => {
     const rows = sheetRows(), cp = $('cPar').value, cs = $('cSub').value;
     ITEMS = []; group.clearLayers(); ptGroup.clearLayers(); $('list').innerHTML = ''; const seen = {};
+    const cc = colsCoord(rows.length ? Object.keys(rows[0]) : []);
     rows.forEach(r => {
       let p, s;
       if (cs) { p = numStr(r[cp]); s = numStr(r[cs]); }
       else { const t = String(r[cp]).split('/'); p = t[0].trim(); s = (t[1] || '').trim(); }
       if (!/^\d+$/.test(p) || !/^\d+$/.test(s)) return;
       const k = p + '/' + s; if (seen[k]) { seen[k].rows.push(r); return; }
-      const it = { P: p, S: s, rows: [r], state: 'wait', idx: ITEMS.length }; seen[k] = it; ITEMS.push(it);
+      const la = cc.lat ? num(r[cc.lat]) : null, lo = cc.lon ? num(r[cc.lon]) : null;
+      let ar = cc.am2 ? num(r[cc.am2]) : null; if (ar == null && cc.aha) { const h = num(r[cc.aha]); ar = h == null ? null : h * 10000; }
+      const it = { P: p, S: s, rows: [r], state: 'wait', idx: ITEMS.length, coord: (la != null && lo != null && Math.abs(la) <= 90 && Math.abs(lo) <= 180) ? { lat: la, lon: lo, area_m2: ar } : null }; seen[k] = it; ITEMS.push(it);
     });
     if (!ITEMS.length) { $('list').innerHTML = '<p style="color:var(--err)">Não encontrei números de parcela e subparcela válidos nessas colunas.</p>'; return; }
     ITEMS.forEach(mkEl); $('prog').hidden = false; summary(); run(ITEMS);
@@ -73,7 +84,8 @@
     const el = document.createElement('div'); el.className = 'item'; it.el = el;
     el.innerHTML = '<b>' + it.P + ' / ' + it.S + '</b><span class="st">Em fila…</span>'; $('list').appendChild(el);
     el.onclick = () => {
-      if (it.layer) { map.fitBounds(it.layer.getBounds().pad(.5)); it.layer.openPopup(); }
+      if (it.soPosicao) { map.setView([it.coord.lat, it.coord.lon], 17); it.layer.openPopup(); }
+      else if (it.layer) { map.fitBounds(it.layer.getBounds().pad(.5)); it.layer.openPopup(); }
       else if (it.state === 'err' || it.state === 'no') run([it]);
     };
   }
@@ -92,7 +104,17 @@
       ptGroup.addLayer(it.marker);
     }
   }
+  /* sem polígono: marca a posição (coordenadas do Excel) e, se houver área, um círculo tracejado com a mesma área (aproximação) */
+  function drawCoord(it) {
+    const c = it.coord, color = GEO.colorFor(it.idx);
+    const pop = '<div class="pop"><b>Parcela ' + it.P + ' / Subparcela ' + it.S + '</b><br><small>Posição pelas coordenadas do Excel (sem polígono).' + (c.area_m2 ? ' O círculo tracejado tem a mesma área da parcela (é só uma aproximação).' : '') + '</small>' +
+      '<p style="margin:6px 0 2px"><small>Tabela Excel' + (it.rows.length > 1 ? ' (1.ª de ' + it.rows.length + ' linhas)' : '') + '</small></p>' + table(it.rows[0]) + '</div>';
+    const mk = L.circleMarker([c.lat, c.lon], { radius: 8, color: '#ffffff', weight: 2, fillColor: color, fillOpacity: 1 }).bindTooltip(it.P + ' / ' + it.S).bindPopup(pop);
+    group.addLayer(mk); it.layer = mk; it.color = color; it.pt = [c.lon, c.lat]; it.soPosicao = true;
+    if (c.area_m2 > 0) { it.circulo = L.circle([c.lat, c.lon], { radius: Math.sqrt(c.area_m2 / Math.PI), color, weight: 2, dashArray: '5 5', fillOpacity: .08, interactive: false }); group.addLayer(it.circulo); }
+  }
   function clearItem(it) {
+    if (it.circulo) { group.removeLayer(it.circulo); it.circulo = null; } it.soPosicao = false;
     if (it.layer) { group.removeLayer(it.layer); it.layer = null; }
     if (it.marker) { ptGroup.removeLayer(it.marker); it.marker = null; }
     it.gj = null; it.pt = null;
@@ -101,11 +123,13 @@
     it.el.className = 'item run'; const t0 = Date.now();
     const id = setInterval(() => { it.el.querySelector('.st').textContent = 'A procurar… ' + Math.round((Date.now() - t0) / 1000) + ' s'; }, 500);
     clearItem(it);
+    if ($('soCoord').checked && it.coord) { clearInterval(id); drawCoord(it); it.state = 'coord'; it.el.className = 'item ok'; it.el.querySelector('.st').textContent = 'Posição pelas coordenadas do Excel'; summary(); return; }
     let r; try { r = await IFAP.lookup(it.P, it.S); } catch (e) { r = { err: e.message }; }
     clearInterval(id); const st = it.el.querySelector('.st');
     if (r.ok) { draw(it, r.ok, false); it.state = 'ok'; it.el.className = 'item ok'; st.textContent = 'Subparcela encontrada'; }
     else if (r.parcela) { draw(it, r.parcela, true); it.state = 'no'; it.el.className = 'item err'; st.textContent = 'A subparcela não existe na camada atual (mostra a parcela inteira)'; }
-    else if (r.nao) { it.state = 'no'; it.el.className = 'item err'; st.textContent = 'Parcela não encontrada'; }
+    else if (r.nao && it.coord) { drawCoord(it); it.state = 'coord'; it.el.className = 'item ok'; st.textContent = 'Sem polígono no IFAP: posição pelas coordenadas do Excel'; }
+    else if (r.nao) { it.state = 'no'; it.el.className = 'item err'; st.textContent = 'Parcela não encontrada no IFAP' + (it.coord ? '' : ' (se o Excel tiver latitude e longitude, a posição aparece no mapa)'); }
     else { it.state = 'err'; it.el.className = 'item err'; st.textContent = 'Falhou: ' + r.err + ' (clique para repetir)'; }
     summary();
   }
@@ -116,10 +140,10 @@
   }
   function summary() {
     const n = ITEMS.length, c = s => ITEMS.filter(i => i.state === s).length;
-    const ok = c('ok'), no = c('no'), er = c('err'), done = ok + no + er;
+    const ok = c('ok'), no = c('no'), er = c('err'), co = c('coord'), done = ok + no + er + co;
     $('bar').firstElementChild.style.width = (100 * done / n) + '%';
-    $('sum').textContent = done + ' de ' + n + ' concluídas · ' + ok + ' encontradas' + (no ? ' · ' + no + ' sem subparcela' : '') + (er ? ' · ' + er + ' com erro' : '');
-    const any = ITEMS.some(i => i.gj);
+    $('sum').textContent = done + ' de ' + n + ' concluídas · ' + ok + ' encontradas' + (co ? ' · ' + co + ' só com a posição (coordenadas)' : '') + (no ? ' · ' + no + ' sem subparcela' : '') + (er ? ' · ' + er + ' com erro' : '');
+    const any = ITEMS.some(i => i.gj || i.soPosicao);
     $('retry').hidden = !(er && !running);
     $('fit').hidden = !any; $('kml').disabled = !any; $('dl').disabled = !any;
   }
@@ -133,17 +157,18 @@
   }
   function attrsOf(it) {
     const a = {};
+    if (!it.gj) { Object.entries(it.rows[0]).forEach(([k, v]) => { if (v !== '') a[k] = cell(v); }); a.ESTADO = 'Só a posição (coordenadas do Excel)'; return a; }
     Object.entries(it.rows[0]).forEach(([k, v]) => { if (v !== '') a[k] = cell(v); });
     Object.entries(it.gj.features[0].properties || {}).forEach(([k, v]) => { a['IFAP_' + k] = v; });
     a.ESTADO = it.full ? 'Parcela inteira (subparcela não encontrada)' : 'Subparcela';
     return a;
   }
   $('kml').onclick = () => {
-    const items = ITEMS.filter(i => i.gj).map(i => ({ name: i.P + '/' + i.S, features: i.gj.features, attrs: attrsOf(i), pt: i.pt, color: i.color }));
-    download('agroperit-parcelario.kml', GEO.buildKML(items, { points: $('optPts').checked, title: 'AGROPERIT Parcelário' }), 'application/vnd.google-earth.kml+xml');
+    const items = ITEMS.filter(i => i.gj || i.soPosicao).map(i => ({ name: i.P + '/' + i.S, features: i.gj ? i.gj.features : [], attrs: attrsOf(i), pt: i.pt, color: i.color }));
+    download('agroperit-parcelario.kml', GEO.buildKML(items, { points: $('optPts').checked || items.some(x => !x.features.length), title: 'AGROPERIT Parcelário' }), 'application/vnd.google-earth.kml+xml');
   };
   $('dl').onclick = () => {
-    const feats = []; ITEMS.forEach(it => { if (!it.gj) return; const a = attrsOf(it);
+    const feats = []; ITEMS.forEach(it => { if (it.soPosicao) { feats.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [it.coord.lon, it.coord.lat] }, properties: attrsOf(it) }); return; } if (!it.gj) return; const a = attrsOf(it);
       it.gj.features.forEach(f => feats.push({ type: 'Feature', geometry: f.geometry, properties: a })); });
     download('agroperit-parcelario.geojson', JSON.stringify({ type: 'FeatureCollection', features: feats }), 'application/json');
   };

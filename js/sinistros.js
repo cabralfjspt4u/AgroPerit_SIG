@@ -63,14 +63,15 @@
     if (nifSel) { const l = ALL.filter(r => String(r.nif) === nifSel);
       if (l.length) { chips.push(['Tomador', l[0].tomador + ' · NIF ' + l[0].nif]);
         const ap = [...new Set(l.map(r => r.apolice + ' / ' + r.adesao_n))], rf = [...new Set(l.map(r => r.referencia).filter(Boolean))];
-        chips.push([ap.length > 1 ? 'Apólices / adesões' : 'Apólice / adesão', ap.slice(0, 3).join(' · ') + (ap.length > 3 ? ' …' : '')]); if (rf.length) chips.push([rf.length > 1 ? 'Referências' : 'Referência', rf.join(', ')]); } }
+        chips.push([ap.length > 1 ? 'Apólices / adesões' : 'Apólice / adesão', ap.slice(0, 3).join(' · ') + (ap.length > 3 ? ' …' : '')]); } }
     $('ctx').innerHTML = chips.map(([k, v]) => '<div class="ctxi"><small>' + esc(k) + '</small><b>' + esc(v) + '</b></div>').join('');
   }
   function render() {
     const comP = ROWS.filter(r => r.passos.length), sk = comP.reduce((a, r) => a + r.seg_kg, 0), pk = comP.reduce((a, r) => a + r.perda_kg, 0);
     renderCtx();
     const dir = comP.filter(r => r.estado === 'sim').length, inc = comP.filter(r => r.estado === 'incompleto').length;
-    $('tot').innerHTML = '<div class="kpi"><span>Subparcelas com prejuízo</span><b>' + comP.length + '</b></div>' +
+    const refs = [...new Set(ROWS.map(r => r.referencia).filter(Boolean))];
+    $('tot').innerHTML = (refs.length ? '<div class="kpi" title="' + esc(refs.join(', ')) + '"><span>Referência</span><b>' + (refs.length === 1 ? esc(refs[0]) : refs.length + ' referências') + '</b></div>' : '') + '<div class="kpi"><span>Subparcelas com prejuízo</span><b>' + comP.length + '</b></div>' +
       '<div class="kpi"><span>Kg segurados</span><b>' + nf(sk, 1) + ' <small>kg</small></b></div>' +
       '<div class="kpi big"><span>Kg perdidos</span><b>' + nf(pk, 1) + ' <small>kg</small></b></div>' +
       '<div class="kpi big"><span>Prejuízo global</span><b>' + (sk ? nf(pk / sk * 100, 2) : '0') + ' <small>%</small></b></div>' +
@@ -207,7 +208,7 @@
     catch (e) { $('nuvemMsg').textContent = 'Não foi possível publicar: ' + e.message; $('btnRetryPub').hidden = false; }
     PUBLISHING = false;
   }
-  $('btnRetryPub').onclick = publish; $('btnSync').onclick = loadFromCloud; $('btnOut').onclick = () => Gate.logout();
+  $('btnRetryPub').onclick = publish; $('btnSync').onclick = loadFromCloud;
 
   (async () => {
     try {
